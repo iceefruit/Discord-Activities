@@ -1,0 +1,383 @@
+<Window x:Class="Presence.EditAppDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:Presence.UI"
+        Title="{Binding DialogTitle}"
+        Width="540"
+        Height="670"
+        MinWidth="480"
+        MinHeight="560"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="CanResize"
+        ShowInTaskbar="False"
+        WindowStyle="SingleBorderWindow"
+        Background="{DynamicResource BgCanvas}"
+        Foreground="{DynamicResource TextPrimary}"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="42"
+                      ResizeBorderThickness="6"
+                      GlassFrameThickness="0"
+                      CornerRadius="0"
+                      UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
+    <Border Background="{DynamicResource BgCanvas}"
+            BorderBrush="{DynamicResource BorderDefault}"
+            BorderThickness="1"
+            CornerRadius="0">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="42" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Titlebar -->
+            <Border Grid.Row="0"
+                    BorderBrush="{DynamicResource BorderSubtle}"
+                    BorderThickness="0,0,0,1"
+                    Padding="18,0,8,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding DialogTitle}"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimary}"
+                               VerticalAlignment="Center" />
+                    <Button Grid.Column="1"
+                            Style="{StaticResource CaptionButton}"
+                            Click="Cancel_Click"
+                            ToolTip="Close">
+                        <Path Data="M 0,0 L 8,8 M 8,0 L 0,8"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              StrokeThickness="1.3"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round" />
+                    </Button>
+                </Grid>
+            </Border>
+
+            <!-- Form Content -->
+            <ScrollViewer Grid.Row="1"
+                          VerticalScrollBarVisibility="Auto"
+                          Padding="18,16">
+                <StackPanel>
+                    <!-- Live Rule Preview Strip -->
+                    <Border Background="{DynamicResource BgSurface}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="12,10"
+                            Margin="0,0,0,16">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="42" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <Border Width="42"
+                                    Height="42"
+                                    Background="{DynamicResource BgElevated}"
+                                    BorderBrush="{DynamicResource BorderSubtle}"
+                                    BorderThickness="1"
+                                    CornerRadius="7">
+                                <Grid>
+                                    <TextBlock Text="{Binding PreviewFallback}"
+                                               FontSize="15"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextMuted}"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               Visibility="{Binding HasLogoPreview, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
+                                    <Image Source="{Binding LogoPreview}"
+                                           Width="34"
+                                           Height="34"
+                                           Stretch="Uniform"
+                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                           Visibility="{Binding HasLogoPreview, Converter={StaticResource BoolToVis}}" />
+                                </Grid>
+                            </Border>
+
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding LivePreviewHeader}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimary}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding LivePreviewDetails}"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           Margin="0,2,0,0"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding LivePreviewState}"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource TextMuted}"
+                                           Margin="0,1,0,0"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Pick Running App -->
+                    <TextBlock Text="Pick from running apps (optional)"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource TextSecondary}"
+                               Margin="0,0,0,5" />
+                    <Grid Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ComboBox ItemsSource="{Binding RunningApps}"
+                                  DisplayMemberPath="Display"
+                                  SelectedItem="{Binding SelectedRunningApp, Mode=TwoWay}" />
+                        <Button Grid.Column="2"
+                                Content="Refresh"
+                                Style="{StaticResource SecondaryButton}"
+                                Command="{Binding RefreshRunningAppsCommand}" />
+                    </Grid>
+
+                    <!-- Display Name -->
+                    <TextBlock Text="Display Name"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource TextSecondary}"
+                               Margin="0,0,0,5" />
+                    <TextBox Text="{Binding Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             ui:TextBoxAssist.Placeholder="e.g. Blender"
+                             Margin="0,0,0,12" />
+
+                    <!-- Process Names -->
+                    <TextBlock Text="Process Name(s) (comma-separated, without .exe)"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource TextSecondary}"
+                               Margin="0,0,0,5" />
+                    <TextBox Text="{Binding ProcessNamesText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             FontFamily="{StaticResource MonoFont}"
+                             ui:TextBoxAssist.Placeholder="e.g. blender"
+                             Margin="0,0,0,14" />
+
+                    <!-- Segmented Category & Activity Type -->
+                    <Grid Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel>
+                            <TextBlock Text="Category"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       Margin="0,0,0,5" />
+                            <Border Background="{DynamicResource BgElevated}"
+                                    BorderBrush="{DynamicResource BorderDefault}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="2"
+                                    HorizontalAlignment="Left">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton GroupName="EditCategoryGroup"
+                                                 Content="Desktop"
+                                                 Style="{StaticResource SegmentRadioButton}"
+                                                 Padding="10,5"
+                                                 FontSize="11.5"
+                                                 IsChecked="{Binding Category, Mode=TwoWay, Converter={StaticResource EqualsToBool}, ConverterParameter=Desktop}" />
+                                    <RadioButton GroupName="EditCategoryGroup"
+                                                 Content="CLI"
+                                                 Style="{StaticResource SegmentRadioButton}"
+                                                 Padding="10,5"
+                                                 FontSize="11.5"
+                                                 IsChecked="{Binding Category, Mode=TwoWay, Converter={StaticResource EqualsToBool}, ConverterParameter=Cli}" />
+                                    <RadioButton GroupName="EditCategoryGroup"
+                                                 Content="Custom"
+                                                 Style="{StaticResource SegmentRadioButton}"
+                                                 Padding="10,5"
+                                                 FontSize="11.5"
+                                                 IsChecked="{Binding Category, Mode=TwoWay, Converter={StaticResource EqualsToBool}, ConverterParameter=Custom}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Activity Type"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       Margin="0,0,0,5" />
+                            <Border Background="{DynamicResource BgElevated}"
+                                    BorderBrush="{DynamicResource BorderDefault}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="2"
+                                    HorizontalAlignment="Left">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton GroupName="EditActivityGroup"
+                                                 Content="Play"
+                                                 Style="{StaticResource SegmentRadioButton}"
+                                                 Padding="8,5"
+                                                 FontSize="11.5"
+                                                 IsChecked="{Binding ActivityType, Mode=TwoWay, Converter={StaticResource EqualsToBool}, ConverterParameter=Playing}" />
+                                    <RadioButton GroupName="EditActivityGroup"
+                                                 Content="Watch"
+                                                 Style="{StaticResource SegmentRadioButton}"
+                                                 Padding="8,5"
+                                                 FontSize="11.5"
+                                                 IsChecked="{Binding ActivityType, Mode=TwoWay, Converter={StaticResource EqualsToBool}, ConverterParameter=Watching}" />
+                                    <RadioButton GroupName="EditActivityGroup"
+                                                 Content="Listen"
+                                                 Style="{StaticResource SegmentRadioButton}"
+                                                 Padding="8,5"
+                                                 FontSize="11.5"
+                                                 IsChecked="{Binding ActivityType, Mode=TwoWay, Converter={StaticResource EqualsToBool}, ConverterParameter=Listening}" />
+                                    <RadioButton GroupName="EditActivityGroup"
+                                                 Content="Compete"
+                                                 Style="{StaticResource SegmentRadioButton}"
+                                                 Padding="8,5"
+                                                 FontSize="11.5"
+                                                 IsChecked="{Binding ActivityType, Mode=TwoWay, Converter={StaticResource EqualsToBool}, ConverterParameter=Competing}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Conditional CLI Keywords -->
+                    <StackPanel Margin="0,0,0,12"
+                                Visibility="{Binding IsCliCategory, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="CLI Command Keywords (comma-separated)"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource TextSecondary}"
+                                   Margin="0,0,0,5" />
+                        <TextBox Text="{Binding CommandKeywordsText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 FontFamily="{StaticResource MonoFont}"
+                                 ui:TextBoxAssist.Placeholder="e.g. claude, nvim" />
+                    </StackPanel>
+
+                    <!-- Title Parser + Show Filename -->
+                    <Grid Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="14" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel>
+                            <TextBlock Text="Title Parser"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       Margin="0,0,0,5" />
+                            <ComboBox ItemsSource="{Binding ParserModes}"
+                                      SelectedItem="{Binding Parser, Mode=TwoWay}" />
+                        </StackPanel>
+
+                        <CheckBox Grid.Column="2"
+                                  Content="Show filename"
+                                  IsChecked="{Binding ShowFileName, Mode=TwoWay}"
+                                  Style="{StaticResource MinimalSwitch}"
+                                  VerticalAlignment="Bottom"
+                                  Margin="0,0,0,6" />
+                    </Grid>
+
+                    <!-- Templates -->
+                    <TextBlock Text="Details Template (optional)"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource TextSecondary}"
+                               Margin="0,0,0,5" />
+                    <TextBox Text="{Binding DetailsTemplate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             ui:TextBoxAssist.Placeholder="e.g. Editing {file}"
+                             Margin="0,0,0,10" />
+
+                    <TextBlock Text="State Template (optional)"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource TextSecondary}"
+                               Margin="0,0,0,5" />
+                    <TextBox Text="{Binding StateTemplate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             ui:TextBoxAssist.Placeholder="e.g. Workspace: {folder}"
+                             Margin="0,0,0,5" />
+
+                    <TextBlock Text="Tokens: {app}  {folder}  {file}  {title}"
+                               FontFamily="{StaticResource MonoFont}"
+                               FontSize="11"
+                               Foreground="{DynamicResource TextMuted}"
+                               Margin="0,0,0,14" />
+
+                    <!-- Logo Preset + URL -->
+                    <TextBlock Text="Logo URL (HTTPS PNG/JPG/WebP or Discord asset key)"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource TextSecondary}"
+                               Margin="0,0,0,5" />
+                    <ComboBox ItemsSource="{Binding PresetLogos}"
+                              DisplayMemberPath="Label"
+                              SelectedItem="{Binding SelectedPresetLogo, Mode=TwoWay}"
+                              Margin="0,0,0,8" />
+                    <TextBox Text="{Binding ImageUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             FontFamily="{StaticResource MonoFont}"
+                             ui:TextBoxAssist.Placeholder="https://..."
+                             Margin="0,0,0,14" />
+
+                    <!-- Custom Client ID -->
+                    <TextBlock Text="Custom Discord Client ID (optional, overrides default)"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource TextSecondary}"
+                               Margin="0,0,0,5" />
+                    <TextBox Text="{Binding ClientId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             FontFamily="{StaticResource MonoFont}"
+                             ui:TextBoxAssist.Placeholder="Leave blank to use Default Client ID"
+                             Margin="0,0,0,6" />
+                    <TextBlock Text="Setting a per-app Client ID overrides the main app name shown on Discord."
+                               FontSize="11.5"
+                               Foreground="{DynamicResource TextMuted}"
+                               TextWrapping="Wrap" />
+
+                    <!-- Inline Validation Bar -->
+                    <Border Margin="0,12,0,0"
+                            Background="{DynamicResource BgElevated}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Visibility="{Binding HasValidationError, Converter={StaticResource BoolToVis}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="3" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Background="{DynamicResource AccentPrimary}" CornerRadius="5,0,0,5" />
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding ValidationError}"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextPrimary}"
+                                       Margin="10,8" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Footer -->
+            <Border Grid.Row="2"
+                    Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource BorderSubtle}"
+                    BorderThickness="0,1,0,0"
+                    CornerRadius="0,0,9,9"
+                    Padding="18,12">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="Cancel"
+                            Style="{StaticResource SecondaryButton}"
+                            Click="Cancel_Click"
+                            Margin="0,0,8,0"
+                            MinWidth="82" />
+                    <Button Content="Save"
+                            Style="{StaticResource PrimaryButton}"
+                            Click="Save_Click"
+                            MinWidth="86" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>
