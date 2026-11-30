@@ -127,11 +127,13 @@ public sealed class DiscordIpcClient : IDiscordIpcClient
                 if (smallText is not null) assets["small_text"] = smallText;
             }
 
-            object timestamps = activity.StartUnixOverride.HasValue &&
-                                activity.EndUnixSeconds.HasValue &&
-                                activity.EndUnixSeconds.Value > activity.StartUnixOverride.Value
-                ? new { start = activity.StartUnixOverride.Value, end = activity.EndUnixSeconds.Value }
-                : new { start = startUnixSeconds };
+            object? timestamps = activity.SuppressTimestamps
+                ? null
+                : activity.StartUnixOverride.HasValue &&
+                  activity.EndUnixSeconds.HasValue &&
+                  activity.EndUnixSeconds.Value > activity.StartUnixOverride.Value
+                    ? new { start = activity.StartUnixOverride.Value, end = activity.EndUnixSeconds.Value }
+                    : new { start = startUnixSeconds };
 
             var actPayload = new Dictionary<string, object?>
             {

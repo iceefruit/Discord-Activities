@@ -9,7 +9,8 @@ internal interface IWindowEnvironment
     IReadOnlyList<ForegroundWindowInfo> GetVisibleTopLevelWindows();
     bool IsBrowserProcess(string processName);
     bool IsIncognito(ForegroundWindowInfo window);
-    Task<BrowserMediaInfo?> TryGetBrowserMediaAsync(string processName);
+    string? TryGetBrowserUrl(ForegroundWindowInfo window);
+    Task<BrowserMediaInfo?> TryGetBrowserMediaAsync(string processName, string? windowTitleHint = null);
     bool IsTerminalProcess(string processName);
     ProcessInspector.CliMatch? FindActiveCliTool(int terminalPid, string terminalTitle, IReadOnlyList<AppRule> enabledCliRules);
 }
@@ -31,8 +32,11 @@ internal sealed class SystemWindowEnvironment : IWindowEnvironment
     public bool IsIncognito(ForegroundWindowInfo window) =>
         IncognitoDetector.IsIncognito(window.Hwnd, window.ProcessName, window.Title);
 
-    public Task<BrowserMediaInfo?> TryGetBrowserMediaAsync(string processName) =>
-        MediaSessionReader.TryGetBrowserMediaAsync(processName);
+    public string? TryGetBrowserUrl(ForegroundWindowInfo window) =>
+        BrowserUrlReader.TryGetActiveTabUrl(window.Hwnd, window.ProcessName, window.Title);
+
+    public Task<BrowserMediaInfo?> TryGetBrowserMediaAsync(string processName, string? windowTitleHint = null) =>
+        MediaSessionReader.TryGetBrowserMediaAsync(processName, windowTitleHint);
 
     public bool IsTerminalProcess(string processName) =>
         ProcessInspector.IsTerminalProcess(processName);
@@ -50,7 +54,8 @@ public sealed record PresenceSnapshot(
     string StatusText,
     bool IsPaused,
     bool IsIncognitoHidden,
-    DateTimeOffset SessionStartUtc);
+    DateTimeOffset SessionStartUtc,
+    bool IsBrowserExtensionConnected = false);
 
 public sealed class PresenceService : IAsyncDisposable
 {
@@ -84,6 +89,8 @@ public sealed class PresenceService : IAsyncDisposable
     private readonly object _overrideLock = new();
     private readonly SemaphoreSlim _wakeSignal = new(0, 1);
     private readonly ConcurrentDictionary<nint, long> _focusOrderByHwnd = new();
+    private readonly BrowserBridgeServer? _bridge;
+    private readonly bool _ownsRuntimeHooks;
 
     private AppConfig _config;
     private SwitchableApp? _pinnedTarget;
@@ -119,7 +126,7 @@ public sealed class PresenceService : IAsyncDisposable
     }
 
     public PresenceService(AppConfig initialConfig)
-        : this(initialConfig, new DiscordIpcClient(), new SystemWindowEnvironment(), null)
+        : this(initialConfig, new DiscordIpcClient(), new SystemWindowEnvironment(), null, enableRuntimeHooks: true)
     {
     }
 
@@ -127,12 +134,16 @@ public sealed class PresenceService : IAsyncDisposable
         AppConfig initialConfig,
         IDiscordIpcClient ipc,
         IWindowEnvironment env,
-        Func<DateTimeOffset>? utcNow = null)
+        Func<DateTimeOffset>? utcNow = null,
+        BrowserBridgeServer? bridge = null,
+        bool enableRuntimeHooks = false)
     {
         _config = CloneConfig(initialConfig);
         _ipc = ipc ?? throw new ArgumentNullException(nameof(ipc));
         _env = env ?? throw new ArgumentNullException(nameof(env));
         _utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
+        _ownsRuntimeHooks = enableRuntimeHooks;
+        _bridge = bridge ?? (enableRuntimeHooks ? new BrowserBridgeServer() : null);
         _sessionStartUtc = _utcNow();
 
         CurrentSnapshot = new PresenceSnapshot(
@@ -141,7 +152,8 @@ public sealed class PresenceService : IAsyncDisposable
             "Starting",
             false,
             false,
-            _sessionStartUtc);
+            _sessionStartUtc,
+            IsExtensionConnected());
     }
 
     public void Start()
@@ -151,9 +163,26 @@ public sealed class PresenceService : IAsyncDisposable
             return;
         }
 
+        if (_bridge is not null)
+        {
+            _bridge.StateUpdated += WakeLoop;
+            if (_config.Browser.EnableBrowserBridge)
+            {
+                _bridge.Start();
+            }
+        }
+
+        if (_ownsRuntimeHooks)
+        {
+            MediaSessionReader.MediaStateChanged += WakeLoop;
+            MediaSessionReader.StartMonitoring();
+        }
+
         _cts = new CancellationTokenSource();
         _loopTask = Task.Run(() => RunLoopAsync(_cts.Token));
     }
+
+    private bool IsExtensionConnected() => _bridge?.IsExtensionConnected ?? false;
 
     public void RecordForegroundFocus(nint hwnd)
     {
@@ -174,6 +203,8 @@ public sealed class PresenceService : IAsyncDisposable
                 _focusOrderByHwnd.TryRemove(stale.Key, out _);
             }
         }
+
+        WakeLoop();
     }
 
     public void ReloadConfig(AppConfig config)
@@ -240,7 +271,13 @@ public sealed class PresenceService : IAsyncDisposable
                     continue;
                 }
 
-                var browserAct = TitleParser.ParseBrowserActivity(win, cfg.Browser, cfg.DefaultClientId, media: null);
+                var tabContext = ResolveBrowserTabContext(win, cfg);
+                if (tabContext is { IsIncognito: true })
+                {
+                    continue;
+                }
+
+                var browserAct = TitleParser.ParseBrowserActivity(win, cfg.Browser, cfg.DefaultClientId, tabContext?.Media, tabContext);
                 var item = new SwitchableApp(
                     Key: $"browser:{win.Hwnd}",
                     DisplayName: browserAct.AppName,
@@ -388,13 +425,22 @@ public sealed class PresenceService : IAsyncDisposable
                     ex.Message,
                     _paused,
                     false,
-                    _sessionStartUtc));
+                    _sessionStartUtc,
+                    IsExtensionConnected()));
             }
 
             var delayMs = Math.Clamp(cfg.PollIntervalMs, 1000, 15000);
             try
             {
-                await _wakeSignal.WaitAsync(delayMs, ct).ConfigureAwait(false);
+                var woken = await _wakeSignal.WaitAsync(delayMs, ct).ConfigureAwait(false);
+                if (woken)
+                {
+                    await Task.Delay(180, ct).ConfigureAwait(false);
+                    while (_wakeSignal.CurrentCount > 0)
+                    {
+                        _wakeSignal.Wait(0);
+                    }
+                }
             }
             catch (OperationCanceledException)
             {
@@ -424,7 +470,8 @@ public sealed class PresenceService : IAsyncDisposable
                 "Paused",
                 true,
                 false,
-                now));
+                now,
+                IsExtensionConnected()));
             return;
         }
 
@@ -433,7 +480,7 @@ public sealed class PresenceService : IAsyncDisposable
         if (incognitoHidden)
         {
             var hiddenState = await ClearPresenceAsync(cfg, ct).ConfigureAwait(false);
-            PublishSnapshot(new PresenceSnapshot(null, hiddenState, "Hidden (Private browsing)", false, true, now));
+            PublishSnapshot(new PresenceSnapshot(null, hiddenState, "Hidden (Private browsing)", false, true, now, IsExtensionConnected()));
             return;
         }
 
@@ -444,7 +491,7 @@ public sealed class PresenceService : IAsyncDisposable
                 ? "Set Client ID in Settings"
                 : "No supported app active";
 
-            PublishSnapshot(new PresenceSnapshot(null, idleState, idleText, false, false, now));
+            PublishSnapshot(new PresenceSnapshot(null, idleState, idleText, false, false, now, IsExtensionConnected()));
             return;
         }
 
@@ -466,7 +513,8 @@ public sealed class PresenceService : IAsyncDisposable
                 "Set Client ID in Settings",
                 false,
                 false,
-                _sessionStartUtc));
+                _sessionStartUtc,
+                IsExtensionConnected()));
             return;
         }
 
@@ -477,16 +525,21 @@ public sealed class PresenceService : IAsyncDisposable
             _lastSentFingerprint = string.Empty;
         }
 
-        var effectiveStartUnix = activity.StartUnixOverride ?? _sessionStartUtc.ToUnixTimeSeconds();
-        var effectiveEndUnix = activity.EndUnixSeconds;
-        var hasMediaRange = activity.StartUnixOverride.HasValue && activity.EndUnixSeconds.HasValue;
-        var fingerprint = $"{activity.ClientId}|{(int)activity.Kind}|{activity.StatusDisplayType}|{activity.Details}|{activity.State}|{activity.LargeImage}|{activity.SmallImage}|{hasMediaRange}";
+        var hasTimestamps = !activity.SuppressTimestamps;
+        var effectiveStartUnix = hasTimestamps
+            ? activity.StartUnixOverride ?? _sessionStartUtc.ToUnixTimeSeconds()
+            : 0;
+        var effectiveEndUnix = hasTimestamps ? activity.EndUnixSeconds : null;
+        var hasMediaRange = hasTimestamps && activity.StartUnixOverride.HasValue && activity.EndUnixSeconds.HasValue;
+        var fingerprint = $"{activity.ClientId}|{(int)activity.Kind}|{activity.StatusDisplayType}|{activity.Details}|{activity.State}|{activity.LargeImage}|{activity.LargeText}|{activity.SmallImage}|{activity.SmallText}|{hasTimestamps}|{hasMediaRange}";
 
-        var timestampDrifted = !hasMediaRange
-            ? effectiveStartUnix != _lastSentStartUnix || _lastSentEndUnix.HasValue
-            : Math.Abs(effectiveStartUnix - _lastSentStartUnix) > 4 ||
-              !_lastSentEndUnix.HasValue ||
-              Math.Abs((effectiveEndUnix ?? 0) - _lastSentEndUnix.Value) > 4;
+        var timestampDrifted = !hasTimestamps
+            ? _lastSentStartUnix != 0 || _lastSentEndUnix.HasValue
+            : !hasMediaRange
+                ? effectiveStartUnix != _lastSentStartUnix || _lastSentEndUnix.HasValue
+                : Math.Abs(effectiveStartUnix - _lastSentStartUnix) >= 2 ||
+                  !_lastSentEndUnix.HasValue ||
+                  Math.Abs((effectiveEndUnix ?? 0) - _lastSentEndUnix.Value) >= 2;
 
         var postConnectDue = _pendingPostConnectRefreshUtc.HasValue && now >= _pendingPostConnectRefreshUtc.Value;
         var periodicRefreshDue = now - _lastSentUtc >= PeriodicRefreshInterval;
@@ -521,7 +574,8 @@ public sealed class PresenceService : IAsyncDisposable
                     "Connected",
                     false,
                     false,
-                    _sessionStartUtc));
+                    _sessionStartUtc,
+                    IsExtensionConnected()));
             }
             else
             {
@@ -538,7 +592,8 @@ public sealed class PresenceService : IAsyncDisposable
                     statusMsg,
                     false,
                     false,
-                    _sessionStartUtc));
+                    _sessionStartUtc,
+                    IsExtensionConnected()));
             }
         }
         else
@@ -549,7 +604,8 @@ public sealed class PresenceService : IAsyncDisposable
                 "Connected",
                 false,
                 false,
-                _sessionStartUtc));
+                _sessionStartUtc,
+                IsExtensionConnected()));
         }
     }
 
@@ -682,22 +738,64 @@ public sealed class PresenceService : IAsyncDisposable
         return null;
     }
 
+    private BrowserTabContext? ResolveBrowserTabContext(ForegroundWindowInfo win, AppConfig cfg)
+    {
+        var tabContext = cfg.Browser.EnableBrowserBridge
+            ? _bridge?.TryGetTabContext(win.ProcessName, win.Title)
+            : null;
+
+        if (tabContext is not null)
+        {
+            return tabContext;
+        }
+
+        var uiaUrl = _env.TryGetBrowserUrl(win);
+        if (!string.IsNullOrWhiteSpace(uiaUrl))
+        {
+            return new BrowserTabContext(
+                BrowserProcess: win.ProcessName,
+                Url: uiaUrl,
+                Title: win.Title,
+                FavIconUrl: string.Empty,
+                IsIncognito: false,
+                UpdatedUtc: _utcNow(),
+                Media: null,
+                Source: "uia");
+        }
+
+        return null;
+    }
+
+    private async Task<(DetectedActivity? Activity, bool IncognitoHidden)> EvaluateBrowserWindowAsync(
+        ForegroundWindowInfo win,
+        AppConfig cfg)
+    {
+        if (!cfg.Browser.Enabled)
+        {
+            return (null, false);
+        }
+
+        if (_env.IsIncognito(win))
+        {
+            return (null, true);
+        }
+
+        var tabContext = ResolveBrowserTabContext(win, cfg);
+        if (tabContext is { IsIncognito: true })
+        {
+            return (null, true);
+        }
+
+        var media = tabContext?.Media ??
+                    await _env.TryGetBrowserMediaAsync(win.ProcessName, win.Title).ConfigureAwait(false);
+        return (TitleParser.ParseBrowserActivity(win, cfg.Browser, cfg.DefaultClientId, media, tabContext), false);
+    }
+
     private async Task<(DetectedActivity? Activity, bool IncognitoHidden)> EvaluateWindowAsync(ForegroundWindowInfo win, AppConfig cfg)
     {
         if (_env.IsBrowserProcess(win.ProcessName))
         {
-            if (!cfg.Browser.Enabled)
-            {
-                return (null, false);
-            }
-
-            if (_env.IsIncognito(win))
-            {
-                return (null, true);
-            }
-
-            var media = await _env.TryGetBrowserMediaAsync(win.ProcessName).ConfigureAwait(false);
-            return (TitleParser.ParseBrowserActivity(win, cfg.Browser, cfg.DefaultClientId, media), false);
+            return await EvaluateBrowserWindowAsync(win, cfg).ConfigureAwait(false);
         }
 
         if (_env.IsTerminalProcess(win.ProcessName))
@@ -743,13 +841,8 @@ public sealed class PresenceService : IAsyncDisposable
                 return (false, null, false);
             }
 
-            if (_env.IsIncognito(win))
-            {
-                return (true, null, true);
-            }
-
-            var media = await _env.TryGetBrowserMediaAsync(win.ProcessName).ConfigureAwait(false);
-            return (true, TitleParser.ParseBrowserActivity(win, cfg.Browser, cfg.DefaultClientId, media), false);
+            var (browserAct, incognitoHidden) = await EvaluateBrowserWindowAsync(win, cfg).ConfigureAwait(false);
+            return (true, browserAct, incognitoHidden);
         }
 
         if (pinned.IsCli)
@@ -863,7 +956,9 @@ public sealed class PresenceService : IAsyncDisposable
         {
             Enabled = source.Browser?.Enabled ?? false,
             ShowVideoTitles = source.Browser?.ShowVideoTitles ?? true,
-            ShowPageTitles = source.Browser?.ShowPageTitles ?? false,
+            ShowPageTitles = source.Browser?.ShowPageTitles ?? true,
+            ShowSearchQueries = source.Browser?.ShowSearchQueries ?? true,
+            EnableBrowserBridge = source.Browser?.EnableBrowserBridge ?? true,
             ClientId = source.Browser?.ClientId ?? string.Empty
         },
         Apps = source.Apps?.Select(r => r.Clone()).ToList() ?? new List<AppRule>()
@@ -905,6 +1000,18 @@ public sealed class PresenceService : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (_bridge is not null)
+        {
+            _bridge.StateUpdated -= WakeLoop;
+            _bridge.Dispose();
+        }
+
+        if (_ownsRuntimeHooks)
+        {
+            MediaSessionReader.MediaStateChanged -= WakeLoop;
+            MediaSessionReader.StopMonitoring();
+        }
+
         if (_cts is not null)
         {
             await _cts.CancelAsync().ConfigureAwait(false);

@@ -149,90 +149,131 @@ public static partial class TitleParser
         ForegroundWindowInfo win,
         BrowserSettings settings,
         string defaultClientId,
-        BrowserMediaInfo? media = null)
+        BrowserMediaInfo? media = null,
+        BrowserTabContext? tabContext = null)
     {
         var clientId = ResolveClientId(settings.ClientId, defaultClientId);
         var (cleanTitle, browserName, browserIcon) = StripBrowserChrome(win.ProcessName, win.Title);
         cleanTitle = UnreadPrefixRegex().Replace(cleanTitle, string.Empty).Trim();
 
-        var (mediaStart, mediaEnd) = ComputeMediaTimestamps(media);
-        var mediaTitle = settings.ShowVideoTitles && media is not null && !string.IsNullOrWhiteSpace(media.Title)
-            ? media.Title.Trim()
-            : string.Empty;
-
-        foreach (var site in MediaSites)
+        var url = tabContext?.Url;
+        if (string.IsNullOrWhiteSpace(cleanTitle) && !string.IsNullOrWhiteSpace(tabContext?.Title))
         {
-            if (!TryExtractSiteTitle(cleanTitle, site.Name, out var extracted))
-            {
-                continue;
-            }
-
-            var resolved = !string.IsNullOrEmpty(extracted) ? extracted : mediaTitle;
-            var details = string.IsNullOrEmpty(resolved)
-                ? site.IdleDetails
-                : settings.ShowVideoTitles ? resolved : site.HiddenDetails;
-
-            return BrowserActivity(
-                win.Pid,
-                site.Name,
-                site.Kind,
-                details,
-                site.Name,
-                site.IconUrl,
-                clientId,
-                $"browser:{site.SessionPrefix}:{details}",
-                string.IsNullOrEmpty(resolved) ? null : mediaStart,
-                string.IsNullOrEmpty(resolved) ? null : mediaEnd);
+            cleanTitle = UnreadPrefixRegex().Replace(tabContext.Title.Trim(), string.Empty).Trim();
         }
 
-        if (TryExtractSiteTitle(cleanTitle, "Spotify", out var spotifyTitle) ||
-            cleanTitle.Contains("Spotify – Web Player", StringComparison.OrdinalIgnoreCase))
-        {
-            var resolved = !string.IsNullOrEmpty(spotifyTitle) && !cleanTitle.StartsWith("Spotify – Web Player", StringComparison.OrdinalIgnoreCase)
-                ? spotifyTitle
-                : mediaTitle;
-            var details = string.IsNullOrEmpty(resolved)
-                ? "Listening on Spotify"
-                : settings.ShowVideoTitles ? resolved : "Listening on Spotify";
-            return BrowserActivity(win.Pid, "Spotify", ActivityKind.Listening, details, "Spotify",
-                ConfigStore.Icon("spotify.png"), clientId, $"browser:spotify:{details}",
-                string.IsNullOrEmpty(resolved) ? null : mediaStart,
-                string.IsNullOrEmpty(resolved) ? null : mediaEnd);
-        }
+        var effectiveMedia = AdjustExtensionPlaybackPosition(media, tabContext);
 
-        if (cleanTitle.EndsWith(" - Google Search", StringComparison.OrdinalIgnoreCase) ||
-            cleanTitle.EndsWith(" - Search", StringComparison.OrdinalIgnoreCase) ||
-            cleanTitle.EndsWith(" at DuckDuckGo", StringComparison.OrdinalIgnoreCase) ||
-            cleanTitle.Equals("Google", StringComparison.OrdinalIgnoreCase))
-        {
-            var details = settings.ShowPageTitles && !string.IsNullOrWhiteSpace(cleanTitle)
-                ? cleanTitle
-                : "Searching the web";
-            return BrowserActivity(win.Pid, browserName, ActivityKind.Watching, details, browserName,
-                browserIcon, clientId, $"browser:{browserName}:search");
-        }
-
-        if (TryExtractSiteTitle(cleanTitle, "GitHub", out var ghTitle, matchPrefix: false) ||
-            cleanTitle.StartsWith("GitHub", StringComparison.OrdinalIgnoreCase))
-        {
-            var details = settings.ShowPageTitles && !string.IsNullOrEmpty(ghTitle)
-                ? ghTitle
-                : "Browsing GitHub";
-            return BrowserActivity(win.Pid, "GitHub", ActivityKind.Watching, details, "GitHub",
-                ConfigStore.Icon("github.png"), clientId, $"browser:github:{details}");
-        }
-
-        if (string.IsNullOrWhiteSpace(cleanTitle) ||
-            cleanTitle.Equals("New Tab", StringComparison.OrdinalIgnoreCase) ||
-            cleanTitle.Equals("Settings", StringComparison.OrdinalIgnoreCase) ||
-            cleanTitle.Equals("Extensions", StringComparison.OrdinalIgnoreCase) ||
-            cleanTitle.Equals("Start Page", StringComparison.OrdinalIgnoreCase))
+        if (WebsiteCatalog.IsInternalBrowserPage(url, cleanTitle))
         {
             return BrowserActivity(win.Pid, browserName, ActivityKind.Watching, "Browsing", browserName,
                 browserIcon, clientId, $"browser:{browserName}");
         }
 
-        var genericDetails = settings.ShowPageTitles ? cleanTitle : "Browsing the web";
+        // 1. Search engines (Google Search, Bing, DuckDuckGo, Brave, Yahoo, Ecosia, YouTube Search)
+        var search = WebsiteCatalog.TryParseSearchQuery(url, cleanTitle);
+        if (search is not null)
+        {
+            var searchDetails = settings.ShowSearchQueries && !string.IsNullOrWhiteSpace(search.Query)
+                ? $"Searching: {search.Query}"
+                : "Searching the web";
+            var searchSession = settings.ShowSearchQueries && !string.IsNullOrWhiteSpace(search.Query)
+                ? $"browser:{search.SessionPrefix}:{search.Query}"
+                : $"browser:{search.SessionPrefix}";
+
+            return BrowserActivity(
+                win.Pid,
+                search.EngineName,
+                ActivityKind.Watching,
+                searchDetails,
+                search.EngineName,
+                search.IconUrl,
+                clientId,
+                searchSession);
+        }
+
+        // 2. Netflix (with show, episode label/name, description, and accurate pause/seek timer)
+        if (IsNetflixContext(url, cleanTitle))
+        {
+            return BuildNetflixActivity(win.Pid, settings, clientId, cleanTitle, url, effectiveMedia);
+        }
+
+        // 3. Media sites (YouTube, YouTube Music, Twitch, Prime Video, Disney+, Crunchyroll, SoundCloud)
+        var resolvedSite = WebsiteCatalog.ResolveWebsite(url, cleanTitle, tabContext?.FavIconUrl);
+        foreach (var site in MediaSites)
+        {
+            var matchesByTitle = TryExtractSiteTitle(cleanTitle, site.Name, out var extracted);
+            var matchesBySite = resolvedSite is not null &&
+                                string.Equals(resolvedSite.Name, site.Name, StringComparison.OrdinalIgnoreCase);
+
+            if (!matchesByTitle && !matchesBySite)
+            {
+                continue;
+            }
+
+            return BuildMediaSiteActivity(
+                win.Pid,
+                settings,
+                clientId,
+                site,
+                cleanTitle,
+                extracted,
+                url,
+                effectiveMedia);
+        }
+
+        // 4. Spotify Web Player
+        if (TryExtractSiteTitle(cleanTitle, "Spotify", out var spotifyTitle) ||
+            cleanTitle.Contains("Spotify – Web Player", StringComparison.OrdinalIgnoreCase) ||
+            (resolvedSite is not null && resolvedSite.Name.Equals("Spotify", StringComparison.OrdinalIgnoreCase)))
+        {
+            var spotifySite = new MediaSite(
+                "Spotify",
+                "Listening on Spotify",
+                "Listening on Spotify",
+                ActivityKind.Listening,
+                ConfigStore.Icon("spotify.png"),
+                "spotify");
+            var titlePart = !string.IsNullOrEmpty(spotifyTitle) &&
+                            !cleanTitle.StartsWith("Spotify – Web Player", StringComparison.OrdinalIgnoreCase)
+                ? spotifyTitle
+                : string.Empty;
+
+            return BuildMediaSiteActivity(
+                win.Pid,
+                settings,
+                clientId,
+                spotifySite,
+                cleanTitle,
+                titlePart,
+                url,
+                effectiveMedia);
+        }
+
+        // 5. Any known or arbitrary website (Canva, ChatGPT, GitHub, Figma, Monkeytype, etc.)
+        if (resolvedSite is not null)
+        {
+            var pageTitle = WebsiteCatalog.StripSiteNameFromTitle(cleanTitle, resolvedSite.Name);
+            var details = settings.ShowPageTitles &&
+                          !string.IsNullOrWhiteSpace(pageTitle) &&
+                          !pageTitle.Equals(resolvedSite.Name, StringComparison.OrdinalIgnoreCase)
+                ? pageTitle
+                : $"Browsing {resolvedSite.Name}";
+
+            return BrowserActivity(
+                win.Pid,
+                resolvedSite.Name,
+                resolvedSite.Kind,
+                details,
+                resolvedSite.Name,
+                resolvedSite.IconUrl,
+                clientId,
+                $"browser:site:{resolvedSite.HostKey}");
+        }
+
+        var genericDetails = settings.ShowPageTitles && !string.IsNullOrWhiteSpace(cleanTitle)
+            ? cleanTitle
+            : "Browsing the web";
         return BrowserActivity(win.Pid, browserName, ActivityKind.Watching, genericDetails, browserName,
             browserIcon, clientId, $"browser:{browserName}:web");
     }
@@ -634,7 +675,15 @@ public static partial class TitleParser
         string clientId,
         string sessionKey,
         long? startUnixOverride = null,
-        long? endUnixSeconds = null) =>
+        long? endUnixSeconds = null,
+        int statusDisplayType = 1,
+        string largeText = "",
+        string smallImage = "",
+        string smallText = "",
+        bool suppressTimestamps = false,
+        bool isMediaPaused = false,
+        TimeSpan? mediaPosition = null,
+        TimeSpan? mediaDuration = null) =>
         new(
             RuleId: "browser",
             AppName: appName,
@@ -642,15 +691,331 @@ public static partial class TitleParser
             Details: details,
             State: state,
             LargeImage: iconUrl,
-            LargeText: appName,
-            SmallImage: string.Empty,
-            SmallText: string.Empty,
+            LargeText: string.IsNullOrWhiteSpace(largeText) ? appName : largeText,
+            SmallImage: smallImage,
+            SmallText: smallText,
             ClientId: clientId,
             SourcePid: pid,
             SessionKey: sessionKey,
-            StatusDisplayType: 1,
+            StatusDisplayType: statusDisplayType,
             StartUnixOverride: startUnixOverride,
-            EndUnixSeconds: endUnixSeconds);
+            EndUnixSeconds: endUnixSeconds,
+            SuppressTimestamps: suppressTimestamps,
+            IsMediaPaused: isMediaPaused,
+            MediaPosition: mediaPosition,
+            MediaDuration: mediaDuration);
+
+    private static bool IsNetflixContext(string? url, string cleanTitle)
+    {
+        if (WebsiteCatalog.TryCreateHttpUri(url, out var uri))
+        {
+            var host = uri.Host.ToLowerInvariant();
+            if (host == "netflix.com" || host.EndsWith(".netflix.com", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return TryExtractSiteTitle(cleanTitle, "Netflix", out _);
+    }
+
+    private static DetectedActivity BuildNetflixActivity(
+        int pid,
+        BrowserSettings settings,
+        string clientId,
+        string cleanTitle,
+        string? url,
+        BrowserMediaInfo? media)
+    {
+        var netflixIcon = ConfigStore.Icon("netflix.png");
+        var isWatchPage = !string.IsNullOrWhiteSpace(url) &&
+                          url.Contains("/watch/", StringComparison.OrdinalIgnoreCase);
+
+        TryExtractSiteTitle(cleanTitle, "Netflix", out var titleContent);
+        var hasTitleContent = !string.IsNullOrWhiteSpace(titleContent) &&
+                              !titleContent.Equals("Netflix", StringComparison.OrdinalIgnoreCase) &&
+                              !titleContent.Equals("Home", StringComparison.OrdinalIgnoreCase);
+        var hasWatchMedia = media is not null &&
+                            (!string.IsNullOrWhiteSpace(media.ShowTitle) ||
+                             (!string.IsNullOrWhiteSpace(media.Title) &&
+                              !media.Title.Equals("Netflix", StringComparison.OrdinalIgnoreCase) &&
+                              media.Duration > TimeSpan.FromSeconds(5)));
+
+        if (!isWatchPage && !hasTitleContent && !hasWatchMedia)
+        {
+            return BrowserActivity(pid, "Netflix", ActivityKind.Watching, "Browsing Netflix", "Netflix",
+                netflixIcon, clientId, "browser:netflix:browse");
+        }
+
+        if (!settings.ShowVideoTitles)
+        {
+            return BrowserActivity(pid, "Netflix", ActivityKind.Watching, "Watching Netflix", "Netflix",
+                netflixIcon, clientId, "browser:netflix:watching");
+        }
+
+        var showTitle = media?.ShowTitle?.Trim() ?? string.Empty;
+        var epLabel = media?.EpisodeLabel?.Trim() ?? string.Empty;
+        var epTitle = media?.Title?.Trim() ?? string.Empty;
+        var description = NormalizeInlineText(media?.Description);
+
+        if (string.IsNullOrEmpty(showTitle) && hasTitleContent)
+        {
+            showTitle = titleContent;
+        }
+
+        if (string.IsNullOrEmpty(epTitle) && hasTitleContent && !string.Equals(titleContent, showTitle, StringComparison.OrdinalIgnoreCase))
+        {
+            epTitle = titleContent;
+        }
+
+        if (string.IsNullOrEmpty(showTitle) && !string.IsNullOrEmpty(media?.Artist))
+        {
+            showTitle = media.Artist.Trim();
+        }
+
+        var episodeSegment = string.IsNullOrEmpty(epLabel)
+            ? epTitle
+            : string.IsNullOrEmpty(epTitle) || epTitle.Equals(showTitle, StringComparison.OrdinalIgnoreCase)
+                ? epLabel
+                : $"{epLabel} {epTitle}";
+
+        string headerLine;
+        if (!string.IsNullOrEmpty(showTitle) &&
+            !string.IsNullOrEmpty(episodeSegment) &&
+            !episodeSegment.Equals(showTitle, StringComparison.OrdinalIgnoreCase))
+        {
+            headerLine = $"{showTitle} — {episodeSegment}";
+        }
+        else if (!string.IsNullOrEmpty(showTitle))
+        {
+            headerLine = showTitle;
+        }
+        else if (!string.IsNullOrEmpty(episodeSegment))
+        {
+            headerLine = episodeSegment;
+        }
+        else
+        {
+            headerLine = "Watching Netflix";
+        }
+
+        if (media is not null && !media.IsPlaying)
+        {
+            var progress = FormatProgress(media.Position, media.Duration);
+            var pausedLabel = string.IsNullOrEmpty(progress) ? "Paused" : $"Paused ({progress})";
+            var state = !string.IsNullOrEmpty(description)
+                ? $"{pausedLabel} · {description}"
+                : $"Netflix · {pausedLabel}";
+            var largeText = !string.IsNullOrEmpty(description) ? description : "Netflix";
+
+            return BrowserActivity(
+                pid,
+                "Netflix",
+                ActivityKind.Watching,
+                headerLine,
+                state,
+                netflixIcon,
+                clientId,
+                $"browser:netflix:{headerLine}",
+                statusDisplayType: 2,
+                largeText: largeText,
+                smallImage: ConfigStore.PauseBadgeIconUrl,
+                smallText: string.IsNullOrEmpty(progress) ? "Paused" : $"Paused at {progress}",
+                suppressTimestamps: true,
+                isMediaPaused: true,
+                mediaPosition: media.Position,
+                mediaDuration: media.Duration);
+        }
+
+        var (startUnix, endUnix) = ComputeMediaTimestamps(media);
+        var playingState = !string.IsNullOrEmpty(description) ? description : "Netflix";
+
+        return BrowserActivity(
+            pid,
+            "Netflix",
+            ActivityKind.Watching,
+            headerLine,
+            playingState,
+            netflixIcon,
+            clientId,
+            $"browser:netflix:{headerLine}",
+            startUnixOverride: startUnix,
+            endUnixSeconds: endUnix,
+            statusDisplayType: 2,
+            largeText: "Netflix",
+            smallImage: media is not null ? ConfigStore.PlayBadgeIconUrl : string.Empty,
+            smallText: media is not null ? "Playing on Netflix" : string.Empty);
+    }
+
+    private static DetectedActivity BuildMediaSiteActivity(
+        int pid,
+        BrowserSettings settings,
+        string clientId,
+        MediaSite site,
+        string cleanTitle,
+        string extractedTitle,
+        string? url,
+        BrowserMediaInfo? media)
+    {
+        var isBrowsePage = IsKnownMediaBrowsePage(site.Name, url, cleanTitle, extractedTitle);
+        if (isBrowsePage)
+        {
+            return BrowserActivity(
+                pid,
+                site.Name,
+                site.Kind,
+                site.IdleDetails,
+                site.Name,
+                site.IconUrl,
+                clientId,
+                $"browser:{site.SessionPrefix}:idle");
+        }
+
+        var mediaTitle = settings.ShowVideoTitles && media is not null && !string.IsNullOrWhiteSpace(media.Title)
+            ? media.Title.Trim()
+            : string.Empty;
+
+        var resolved = !string.IsNullOrEmpty(extractedTitle) ? extractedTitle : mediaTitle;
+        if (string.IsNullOrEmpty(resolved))
+        {
+            return BrowserActivity(
+                pid,
+                site.Name,
+                site.Kind,
+                site.IdleDetails,
+                site.Name,
+                site.IconUrl,
+                clientId,
+                $"browser:{site.SessionPrefix}:idle");
+        }
+
+        var details = settings.ShowVideoTitles ? resolved : site.HiddenDetails;
+        var largeText = media is not null && !string.IsNullOrWhiteSpace(media.Artist)
+            ? media.Artist.Trim()
+            : site.Name;
+
+        if (media is not null && !media.IsPlaying)
+        {
+            var progress = media.IsLive ? "Live" : FormatProgress(media.Position, media.Duration);
+            var pausedState = string.IsNullOrEmpty(progress)
+                ? $"{site.Name} · Paused"
+                : $"{site.Name} · Paused ({progress})";
+
+            return BrowserActivity(
+                pid,
+                site.Name,
+                site.Kind,
+                details,
+                pausedState,
+                site.IconUrl,
+                clientId,
+                $"browser:{site.SessionPrefix}:{details}",
+                largeText: largeText,
+                smallImage: ConfigStore.PauseBadgeIconUrl,
+                smallText: string.IsNullOrEmpty(progress) ? "Paused" : $"Paused at {progress}",
+                suppressTimestamps: true,
+                isMediaPaused: true,
+                mediaPosition: media.Position,
+                mediaDuration: media.Duration);
+        }
+
+        var (mediaStart, mediaEnd) = media is { IsLive: true }
+            ? (null, null)
+            : ComputeMediaTimestamps(media);
+
+        return BrowserActivity(
+            pid,
+            site.Name,
+            site.Kind,
+            details,
+            site.Name,
+            site.IconUrl,
+            clientId,
+            $"browser:{site.SessionPrefix}:{details}",
+            startUnixOverride: mediaStart,
+            endUnixSeconds: mediaEnd,
+            largeText: largeText,
+            smallImage: media is not null ? ConfigStore.PlayBadgeIconUrl : string.Empty,
+            smallText: media is not null ? (media.IsLive ? "Live" : "Playing") : string.Empty);
+    }
+
+    private static bool IsKnownMediaBrowsePage(string siteName, string? url, string cleanTitle, string extractedTitle)
+    {
+        if (WebsiteCatalog.TryCreateHttpUri(url, out var uri))
+        {
+            var path = uri.AbsolutePath.TrimEnd('/');
+            if (siteName.Equals("YouTube", StringComparison.OrdinalIgnoreCase))
+            {
+                return !path.StartsWith("/watch", StringComparison.OrdinalIgnoreCase) &&
+                       !path.StartsWith("/shorts", StringComparison.OrdinalIgnoreCase) &&
+                       !path.StartsWith("/live", StringComparison.OrdinalIgnoreCase);
+            }
+
+            if (siteName.Equals("YouTube Music", StringComparison.OrdinalIgnoreCase) &&
+                string.IsNullOrEmpty(path))
+            {
+                return string.IsNullOrEmpty(extractedTitle);
+            }
+        }
+
+        return string.IsNullOrEmpty(extractedTitle) &&
+               cleanTitle.Equals(siteName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static BrowserMediaInfo? AdjustExtensionPlaybackPosition(BrowserMediaInfo? media, BrowserTabContext? tabContext)
+    {
+        if (media is null ||
+            tabContext is null ||
+            !media.IsPlaying ||
+            !string.Equals(media.Source, "extension", StringComparison.OrdinalIgnoreCase))
+        {
+            return media;
+        }
+
+        var elapsed = DateTimeOffset.UtcNow - tabContext.UpdatedUtc;
+        if (elapsed <= TimeSpan.Zero || elapsed >= TimeSpan.FromHours(12))
+        {
+            return media;
+        }
+
+        var rate = media.PlaybackRate > 0 ? media.PlaybackRate : 1.0;
+        var adjusted = media.Position + TimeSpan.FromSeconds(elapsed.TotalSeconds * rate);
+        if (media.Duration > TimeSpan.Zero && adjusted > media.Duration)
+        {
+            adjusted = media.Duration;
+        }
+
+        return media with { Position = adjusted };
+    }
+
+    public static string FormatTime(TimeSpan t)
+    {
+        if (t < TimeSpan.Zero)
+        {
+            t = TimeSpan.Zero;
+        }
+
+        return t.TotalHours >= 1
+            ? $"{(int)t.TotalHours}:{t.Minutes:D2}:{t.Seconds:D2}"
+            : $"{t.Minutes:D2}:{t.Seconds:D2}";
+    }
+
+    public static string FormatProgress(TimeSpan pos, TimeSpan dur)
+    {
+        if (pos <= TimeSpan.Zero && dur <= TimeSpan.FromSeconds(5))
+        {
+            return string.Empty;
+        }
+
+        return dur > TimeSpan.FromSeconds(5)
+            ? $"{FormatTime(pos)} / {FormatTime(dur)}"
+            : FormatTime(pos);
+    }
+
+    private static string NormalizeInlineText(string? value) =>
+        string.IsNullOrWhiteSpace(value)
+            ? string.Empty
+            : MultiSpaceRegex().Replace(value.Trim(), " ");
 
     private static (long? StartUnix, long? EndUnix) ComputeMediaTimestamps(BrowserMediaInfo? media)
     {
@@ -842,4 +1207,7 @@ public static partial class TitleParser
 
     [GeneratedRegex(@"\s+and\s+\d+\s+more\s+pages?(?:\s*-\s*.*)?$", RegexOptions.IgnoreCase)]
     private static partial Regex EdgeExtraPagesRegex();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex MultiSpaceRegex();
 }

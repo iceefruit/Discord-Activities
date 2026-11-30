@@ -85,6 +85,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         SaveClientIdCommand = new RelayCommand(SaveClientId);
         OpenDevPortalCommand = new RelayCommand(OpenDevPortal);
         OpenConfigFolderCommand = new RelayCommand(OpenConfigFolder);
+        OpenExtensionFolderCommand = new RelayCommand(OpenExtensionFolder);
         ResetDefaultsCommand = new RelayCommand(ResetDefaults);
 
         RebuildRuleViewModels();
@@ -103,6 +104,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand SaveClientIdCommand { get; }
     public ICommand OpenDevPortalCommand { get; }
     public ICommand OpenConfigFolderCommand { get; }
+    public ICommand OpenExtensionFolderCommand { get; }
     public ICommand ResetDefaultsCommand { get; }
 
     public string SelectedTab
@@ -270,6 +272,28 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    public bool ShowSearchQueries
+    {
+        get => _config.Browser.ShowSearchQueries;
+        set
+        {
+            if (_config.Browser.ShowSearchQueries == value)
+            {
+                return;
+            }
+
+            _config.Browser.ShowSearchQueries = value;
+            OnPropertyChanged();
+            SaveImmediate();
+        }
+    }
+
+    public bool IsBrowserExtensionConnected => _latestSnapshot.IsBrowserExtensionConnected;
+
+    public string BrowserExtensionStatusText => IsBrowserExtensionConnected
+        ? "Companion extension connected (instant video, Google search & Netflix episode sync)"
+        : "Optional companion extension not connected (using window title & Windows media fallback)";
+
     public string BrowserClientId
     {
         get => _config.Browser.ClientId;
@@ -414,6 +438,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         StatusText = snapshot.StatusText;
         IsConnected = snapshot.ConnectionState == DiscordConnectionState.Connected;
         OnPropertyChanged(nameof(ShowClientIdBanner));
+        OnPropertyChanged(nameof(IsBrowserExtensionConnected));
+        OnPropertyChanged(nameof(BrowserExtensionStatusText));
 
         var activeRuleId = !snapshot.IsPaused && !snapshot.IsIncognitoHidden
             ? snapshot.Activity?.RuleId
@@ -459,7 +485,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _ => act.AppName
         };
 
-        PreviewBadgeText = "LIVE";
+        PreviewBadgeText = act.IsMediaPaused ? "PAUSED" : "LIVE";
         PreviewHeader = $"{verb} {statusTarget}";
         PreviewDetails = act.Details;
         PreviewState = act.State;
@@ -474,6 +500,29 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (_latestSnapshot.Activity is null || _latestSnapshot.IsPaused || _latestSnapshot.IsIncognitoHidden)
         {
             PreviewElapsed = string.Empty;
+            return;
+        }
+
+        var act = _latestSnapshot.Activity;
+        if (act.IsMediaPaused)
+        {
+            var pos = act.MediaPosition ?? TimeSpan.Zero;
+            var dur = act.MediaDuration ?? TimeSpan.Zero;
+            var progress = TitleParser.FormatProgress(pos, dur);
+            PreviewElapsed = string.IsNullOrEmpty(progress) ? "Paused" : progress;
+            return;
+        }
+
+        if (act.StartUnixOverride.HasValue && act.EndUnixSeconds.HasValue && act.EndUnixSeconds.Value > act.StartUnixOverride.Value)
+        {
+            var start = DateTimeOffset.FromUnixTimeSeconds(act.StartUnixOverride.Value);
+            var end = DateTimeOffset.FromUnixTimeSeconds(act.EndUnixSeconds.Value);
+            var dur = end - start;
+            var pos = DateTimeOffset.UtcNow - start;
+            if (pos < TimeSpan.Zero) pos = TimeSpan.Zero;
+            if (pos > dur) pos = dur;
+
+            PreviewElapsed = $"{TitleParser.FormatTime(pos)} / {TitleParser.FormatTime(dur)}";
             return;
         }
 
@@ -645,6 +694,25 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             Directory.CreateDirectory(dir);
         }
 
+        if (_openFolder is not null)
+        {
+            _openFolder(dir);
+            return;
+        }
+
+        Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+    }
+
+    private void OpenExtensionFolder()
+    {
+        var candidates = new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, "Extension"),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "Extension")),
+            Path.Combine(Environment.CurrentDirectory, "Extension")
+        };
+
+        var dir = candidates.FirstOrDefault(Directory.Exists) ?? AppContext.BaseDirectory;
         if (_openFolder is not null)
         {
             _openFolder(dir);
