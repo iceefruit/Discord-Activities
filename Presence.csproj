@@ -27,4 +27,8 @@
     <EmbeddedResource Include="Assets\app-light.ico" LogicalName="Presence.Assets.app-light.ico" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="Extension\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

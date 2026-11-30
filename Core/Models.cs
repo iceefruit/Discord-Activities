@@ -77,7 +77,9 @@ public class BrowserSettings
 {
     public bool Enabled { get; set; }
     public bool ShowVideoTitles { get; set; } = true;
-    public bool ShowPageTitles { get; set; }
+    public bool ShowPageTitles { get; set; } = true;
+    public bool ShowSearchQueries { get; set; } = true;
+    public bool EnableBrowserBridge { get; set; } = true;
     public string ClientId { get; set; } = string.Empty;
 }
 
@@ -110,14 +112,36 @@ public record DetectedActivity(
     string SessionKey,
     int StatusDisplayType = 2,
     long? StartUnixOverride = null,
-    long? EndUnixSeconds = null);
+    long? EndUnixSeconds = null,
+    bool SuppressTimestamps = false,
+    bool IsMediaPaused = false,
+    TimeSpan? MediaPosition = null,
+    TimeSpan? MediaDuration = null);
 
 public record BrowserMediaInfo(
     string Title,
     string Artist,
     bool IsPlaying,
     TimeSpan Position,
-    TimeSpan Duration);
+    TimeSpan Duration,
+    string Subtitle = "",
+    string Description = "",
+    string ShowTitle = "",
+    string EpisodeLabel = "",
+    bool IsLive = false,
+    double PlaybackRate = 1.0,
+    int SeekSequence = 0,
+    string Source = "smtc");
+
+public record BrowserTabContext(
+    string BrowserProcess,
+    string Url,
+    string Title,
+    string FavIconUrl,
+    bool IsIncognito,
+    DateTimeOffset UpdatedUtc,
+    BrowserMediaInfo? Media = null,
+    string Source = "uia");
 
 public record ForegroundWindowInfo(
     nint Hwnd,

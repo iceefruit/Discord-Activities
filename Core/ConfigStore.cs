@@ -6,11 +6,15 @@ namespace Presence.Core;
 
 public class ConfigStore
 {
-    public const int CurrentConfigVersion = 2;
+    public const int CurrentConfigVersion = 3;
     public const string BuiltInDefaultClientId = "1576874609507049613";
     public const string IconBaseUrl = "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/";
 
     public const string YouTubeSquareIconUrl = "https://img.icons8.com/color/512/youtube-play.png";
+    public const string GoogleIconUrl = IconBaseUrl + "google.png";
+    public const string CanvaIconUrl = IconBaseUrl + "canva.png";
+    public const string PlayBadgeIconUrl = "https://img.icons8.com/ios-filled/512/ffffff/play--v1.png";
+    public const string PauseBadgeIconUrl = "https://img.icons8.com/ios-filled/512/ffffff/pause--v1.png";
     private const string AntigravityIconUrl = "https://antigravity.google/apple-touch-icon.png";
     private const string CursorIconUrl = "https://avatars.githubusercontent.com/u/126759922?v=4";
     private const string WindsurfIconUrl = "https://avatars.githubusercontent.com/u/105672753?v=4";
@@ -48,6 +52,16 @@ public class ConfigStore
         ["Notion"] = Icon("notion.png"),
         ["FL Studio"] = Icon("fl-studio.png"),
         ["GitHub"] = Icon("github.png"),
+        ["Google"] = GoogleIconUrl,
+        ["Canva"] = CanvaIconUrl,
+        ["ChatGPT"] = Icon("chatgpt.png"),
+        ["Reddit"] = Icon("reddit.png"),
+        ["Instagram"] = Icon("instagram.png"),
+        ["Pinterest"] = Icon("pinterest.png"),
+        ["WhatsApp"] = Icon("whatsapp.png"),
+        ["Telegram"] = Icon("telegram.png"),
+        ["TikTok"] = Icon("tiktok.png"),
+        ["Amazon"] = Icon("amazon.png"),
         ["YouTube"] = YouTubeSquareIconUrl,
         ["YouTube Music"] = Icon("youtube-music.png"),
         ["Twitch"] = Icon("twitch.png"),
@@ -114,9 +128,15 @@ public class ConfigStore
                 modified = true;
             }
 
-            if (config.ConfigVersion < CurrentConfigVersion)
+            if (config.ConfigVersion < 2)
             {
                 MigrateToV2(config);
+                modified = true;
+            }
+
+            if (config.ConfigVersion < CurrentConfigVersion)
+            {
+                MigrateToV3(config);
                 modified = true;
             }
 
@@ -158,7 +178,9 @@ public class ConfigStore
         {
             Enabled = false,
             ShowVideoTitles = true,
-            ShowPageTitles = false,
+            ShowPageTitles = true,
+            ShowSearchQueries = true,
+            EnableBrowserBridge = true,
             ClientId = string.Empty
         },
         Apps = CreateDefaultRules()
@@ -193,6 +215,15 @@ public class ConfigStore
             }
         }
 
+        config.ConfigVersion = 2;
+    }
+
+    private static void MigrateToV3(AppConfig config)
+    {
+        config.Browser ??= new BrowserSettings();
+        config.Browser.ShowPageTitles = true;
+        config.Browser.ShowSearchQueries = true;
+        config.Browser.EnableBrowserBridge = true;
         config.ConfigVersion = CurrentConfigVersion;
     }
 
