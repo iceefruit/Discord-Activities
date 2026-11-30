@@ -176,7 +176,6 @@ public static class IncognitoDetector
                 }
                 catch
                 {
-                    // Window may have closed mid-walk.
                 }
             }
         }

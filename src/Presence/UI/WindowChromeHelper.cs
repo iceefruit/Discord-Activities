@@ -13,24 +13,24 @@ public static class WindowChromeHelper
     private const int LwaAlpha = 0x2;
 
     [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+    private static extern int DwmSetWindowAttribute(nint hwnd, int attr, ref int attrValue, int attrSize);
 
     [DllImport("user32.dll")]
-    private static extern int GetWindowLong(IntPtr hwnd, int index);
+    private static extern int GetWindowLong(nint hwnd, int index);
 
     [DllImport("user32.dll")]
-    private static extern int SetWindowLong(IntPtr hwnd, int index, int newStyle);
+    private static extern int SetWindowLong(nint hwnd, int index, int newStyle);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
+    private static extern bool SetLayeredWindowAttributes(nint hwnd, uint crKey, byte bAlpha, uint dwFlags);
 
     public static void ApplyNativeCorners(Window window)
     {
         try
         {
             var hwnd = new WindowInteropHelper(window).Handle;
-            if (hwnd == IntPtr.Zero)
+            if (hwnd == 0)
             {
                 return;
             }
@@ -40,7 +40,6 @@ public static class WindowChromeHelper
         }
         catch
         {
-            // Safe no-op on Windows 10 or older builds without DWMWA_WINDOW_CORNER_PREFERENCE.
         }
     }
 
@@ -49,7 +48,7 @@ public static class WindowChromeHelper
         try
         {
             var hwnd = new WindowInteropHelper(window).Handle;
-            if (hwnd == IntPtr.Zero)
+            if (hwnd == 0)
             {
                 return;
             }
@@ -76,7 +75,6 @@ public static class WindowChromeHelper
         }
         catch
         {
-            // Ignore Win32 style errors if handle is tearing down.
         }
     }
 }

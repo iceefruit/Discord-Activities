@@ -41,19 +41,7 @@ public class DiscordIpcTests
     {
         var prefix = $"presence-test-ipc-{Guid.NewGuid():N}-";
         var pipeName = $"{prefix}0";
-        var activity = new DetectedActivity(
-            "vscode",
-            "Visual Studio Code",
-            ActivityKind.Watching,
-            "Visual Studio Code",
-            "In Discord RDP",
-            string.Empty,
-            string.Empty,
-            string.Empty,
-            string.Empty,
-            "1576874609507049613",
-            123,
-            "vscode:Discord RDP");
+        var activity = SampleActivity();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var client = new DiscordIpcClient(prefix, maxSlot: 0);
@@ -67,12 +55,10 @@ public class DiscordIpcTests
             Assert.Equal(2, await server1Task);
         }
 
-        // Server pipe was disposed (Discord closed). Client should detect broken pipe immediately.
         var aliveAfterClose = await client.RefreshConnectionStateAsync(cts.Token);
         Assert.False(aliveAfterClose);
         Assert.False(client.IsConnected);
 
-        // Start a new server pipe (Discord reopened) and verify client reconnects cleanly.
         using (var server2 = CreateServerPipe(pipeName))
         {
             var server2Task = HandleHandshakeAndOneActivityAsync(server2, cts.Token);
@@ -88,7 +74,28 @@ public class DiscordIpcTests
     {
         var prefix = $"presence-test-close-{Guid.NewGuid():N}-";
         var pipeName = $"{prefix}0";
-        var activity = new DetectedActivity(
+        var activity = SampleActivity();
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var client = new DiscordIpcClient(prefix, maxSlot: 0);
+        using var server = CreateServerPipe(pipeName);
+
+        var serverTask = HandleHandshakeAndOneActivityAsync(server, cts.Token);
+        var setResult = await client.SetActivityAsync(activity, 1700000000, cts.Token);
+        Assert.True(setResult.Ok);
+        Assert.Equal(2, await serverTask);
+
+        var closeFrame = DiscordIpcClient.EncodeFrame(2, "{\"code\":4000,\"message\":\"Closing\"}");
+        await server.WriteAsync(closeFrame, cts.Token);
+        await server.FlushAsync(cts.Token);
+
+        var alive = await client.RefreshConnectionStateAsync(cts.Token);
+        Assert.False(alive);
+        Assert.False(client.IsConnected);
+    }
+
+    private static DetectedActivity SampleActivity() =>
+        new(
             "vscode",
             "Visual Studio Code",
             ActivityKind.Watching,
@@ -101,25 +108,6 @@ public class DiscordIpcTests
             "1576874609507049613",
             123,
             "vscode:Discord RDP");
-
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        using var client = new DiscordIpcClient(prefix, maxSlot: 0);
-        using var server = CreateServerPipe(pipeName);
-
-        var serverTask = HandleHandshakeAndOneActivityAsync(server, cts.Token);
-        var setResult = await client.SetActivityAsync(activity, 1700000000, cts.Token);
-        Assert.True(setResult.Ok);
-        Assert.Equal(2, await serverTask);
-
-        // Server sends unsolicited OpClose (opcode 2).
-        var closeFrame = DiscordIpcClient.EncodeFrame(2, "{\"code\":4000,\"message\":\"Closing\"}");
-        await server.WriteAsync(closeFrame, cts.Token);
-        await server.FlushAsync(cts.Token);
-
-        var alive = await client.RefreshConnectionStateAsync(cts.Token);
-        Assert.False(alive);
-        Assert.False(client.IsConnected);
-    }
 
     private static NamedPipeServerStream CreateServerPipe(string pipeName) =>
         new(
@@ -139,12 +127,12 @@ public class DiscordIpcTests
         for (var i = 0; i < 2; i++)
         {
             var header = new byte[8];
-            await ReadExactAsync(server, header, ct);
+            await server.ReadExactlyAsync(header, ct);
             var length = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(4, 4));
             var body = new byte[length];
             if (length > 0)
             {
-                await ReadExactAsync(server, body, ct);
+                await server.ReadExactlyAsync(body, ct);
             }
 
             framesHandled++;
@@ -156,20 +144,5 @@ public class DiscordIpcTests
         }
 
         return framesHandled;
-    }
-
-    private static async Task ReadExactAsync(Stream stream, byte[] buffer, CancellationToken ct)
-    {
-        var offset = 0;
-        while (offset < buffer.Length)
-        {
-            var read = await stream.ReadAsync(buffer.AsMemory(offset, buffer.Length - offset), ct);
-            if (read == 0)
-            {
-                throw new EndOfStreamException();
-            }
-
-            offset += read;
-        }
     }
 }

@@ -181,24 +181,22 @@ public sealed class PresenceService : IAsyncDisposable
 
     internal async Task TickOnceAsync(CancellationToken ct = default)
     {
-        AppConfig cfg;
+        await TickAsync(GetConfigSnapshot(), ct).ConfigureAwait(false);
+    }
+
+    private AppConfig GetConfigSnapshot()
+    {
         lock (_configLock)
         {
-            cfg = _config;
+            return _config;
         }
-
-        await TickAsync(cfg, ct).ConfigureAwait(false);
     }
 
     private async Task RunLoopAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
-            AppConfig cfg;
-            lock (_configLock)
-            {
-                cfg = _config;
-            }
+            var cfg = GetConfigSnapshot();
 
             try
             {
@@ -260,56 +258,14 @@ public sealed class PresenceService : IAsyncDisposable
 
         if (incognitoHidden)
         {
-            _lastActivity = null;
-            _sessionKey = string.Empty;
-            _pendingPostConnectRefreshUtc = null;
-
-            var ipcAlive = await _ipc.RefreshConnectionStateAsync(ct).ConfigureAwait(false);
-            if (_hasActiveDiscordPresence && ipcAlive)
-            {
-                await _ipc.ClearActivityAsync(ct).ConfigureAwait(false);
-            }
-
-            _hasActiveDiscordPresence = false;
-            _lastSentFingerprint = string.Empty;
-
-            var hiddenState = string.IsNullOrWhiteSpace(cfg.DefaultClientId)
-                ? DiscordConnectionState.NoClientId
-                : ipcAlive
-                    ? DiscordConnectionState.Connected
-                    : DiscordConnectionState.Disconnected;
-
-            PublishSnapshot(new PresenceSnapshot(
-                null,
-                hiddenState,
-                "Hidden (Private browsing)",
-                false,
-                true,
-                now));
+            var hiddenState = await ClearPresenceAsync(cfg, ct).ConfigureAwait(false);
+            PublishSnapshot(new PresenceSnapshot(null, hiddenState, "Hidden (Private browsing)", false, true, now));
             return;
         }
 
         if (activity is null)
         {
-            _lastActivity = null;
-            _sessionKey = string.Empty;
-            _pendingPostConnectRefreshUtc = null;
-
-            var ipcAlive = await _ipc.RefreshConnectionStateAsync(ct).ConfigureAwait(false);
-            if (_hasActiveDiscordPresence && ipcAlive)
-            {
-                await _ipc.ClearActivityAsync(ct).ConfigureAwait(false);
-            }
-
-            _hasActiveDiscordPresence = false;
-            _lastSentFingerprint = string.Empty;
-
-            var idleState = string.IsNullOrWhiteSpace(cfg.DefaultClientId)
-                ? DiscordConnectionState.NoClientId
-                : ipcAlive
-                    ? DiscordConnectionState.Connected
-                    : DiscordConnectionState.Disconnected;
-
+            var idleState = await ClearPresenceAsync(cfg, ct).ConfigureAwait(false);
             var idleText = string.IsNullOrWhiteSpace(cfg.DefaultClientId)
                 ? "Set Client ID in Settings"
                 : "No supported app active";
@@ -511,7 +467,6 @@ public sealed class PresenceService : IAsyncDisposable
                 continue;
             }
 
-            // Filter to enabled, included apps BEFORE comparing recency or Z-order.
             if (!IsCandidateEnabled(win, cfg))
             {
                 continue;
@@ -622,6 +577,29 @@ public sealed class PresenceService : IAsyncDisposable
         Apps = source.Apps?.Select(r => r.Clone()).ToList() ?? new List<AppRule>()
     };
 
+    private async Task<DiscordConnectionState> ClearPresenceAsync(AppConfig cfg, CancellationToken ct)
+    {
+        _lastActivity = null;
+        _sessionKey = string.Empty;
+        _pendingPostConnectRefreshUtc = null;
+
+        var ipcAlive = await _ipc.RefreshConnectionStateAsync(ct).ConfigureAwait(false);
+        if (_hasActiveDiscordPresence && ipcAlive)
+        {
+            await _ipc.ClearActivityAsync(ct).ConfigureAwait(false);
+        }
+
+        _hasActiveDiscordPresence = false;
+        _lastSentFingerprint = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(cfg.DefaultClientId))
+        {
+            return DiscordConnectionState.NoClientId;
+        }
+
+        return ipcAlive ? DiscordConnectionState.Connected : DiscordConnectionState.Disconnected;
+    }
+
     private void PublishSnapshot(PresenceSnapshot snapshot)
     {
         CurrentSnapshot = snapshot;
@@ -641,7 +619,6 @@ public sealed class PresenceService : IAsyncDisposable
                 }
                 catch
                 {
-                    // Ignore cancellation errors on shutdown.
                 }
             }
 
@@ -655,7 +632,6 @@ public sealed class PresenceService : IAsyncDisposable
         }
         catch
         {
-            // Ignore shutdown pipe errors.
         }
 
         _ipc.Dispose();

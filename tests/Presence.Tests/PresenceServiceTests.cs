@@ -138,7 +138,6 @@ public class PresenceServiceTests
         await service.TickOnceAsync();
         Assert.Equal("vscode", service.CurrentSnapshot.Activity?.RuleId);
 
-        // User focuses disabled Blender, then switches to Discord -> Blender must not be chosen or clear VS Code.
         env.Foreground = blender;
         await service.TickOnceAsync();
         Assert.Equal("vscode", service.CurrentSnapshot.Activity?.RuleId);
@@ -167,12 +166,10 @@ public class PresenceServiceTests
         env.Foreground = vscode;
         await service.TickOnceAsync();
 
-        // Chrome is disabled so it is ignored before comparison.
         env.Foreground = chrome;
         await service.TickOnceAsync();
         Assert.Equal("vscode", service.CurrentSnapshot.Activity?.RuleId);
 
-        // Enable browser and focus Chrome again -> now Chrome wins and stays active on Discord.
         cfg.Browser.Enabled = true;
         service.ReloadConfig(cfg);
         env.Foreground = chrome;
@@ -211,7 +208,6 @@ public class PresenceServiceTests
         await service.TickOnceAsync();
         Assert.Equal("figma", service.CurrentSnapshot.Activity?.RuleId);
 
-        // Close Figma while user remains in Discord.
         env.VisibleWindows.Remove(figma);
         await service.TickOnceAsync();
         Assert.Equal("vscode", service.CurrentSnapshot.Activity?.RuleId);
@@ -229,13 +225,11 @@ public class PresenceServiceTests
         var blender = Win(102, 1002, "blender", "Blender* [C:\\art\\scene.blend]");
         var discord = Win(103, 1003, "Discord", "Discord");
 
-        // Even if Z-order still lists vscode before blender, focus event says blender was used more recently.
         env.VisibleWindows.AddRange([discord, vscode, blender]);
 
         env.Foreground = vscode;
         await service.TickOnceAsync();
 
-        // Simulate rapid focus to blender and then immediately to discord between poll ticks.
         service.RecordForegroundFocus(blender.Hwnd);
         service.RecordForegroundFocus(discord.Hwnd);
         env.Foreground = discord;
@@ -259,7 +253,6 @@ public class PresenceServiceTests
         var figma = Win(102, 1002, "Figma", "Landing – Figma");
         var vscode = Win(103, 1003, "Code", "Program.cs - Repo - Visual Studio Code");
 
-        // Z-order: Discord (top) -> disabled Blender -> enabled Figma -> enabled VS Code.
         env.VisibleWindows.AddRange([discord, disabledBlender, figma, vscode]);
         env.Foreground = discord;
 
@@ -281,12 +274,10 @@ public class PresenceServiceTests
         env.VisibleWindows.AddRange([discord, vscode]);
         env.Foreground = vscode;
 
-        // Tick 1: Discord not running yet -> session starts, IPC fails.
         await service.TickOnceAsync();
         Assert.Equal(DiscordConnectionState.Disconnected, service.CurrentSnapshot.ConnectionState);
         Assert.Empty(ipc.SentActivities);
 
-        // User switches to Discord right as Discord launches, then Discord finishes starting.
         now = now.AddSeconds(2);
         env.Foreground = discord;
         ipc.ServerAlive = true;
@@ -296,14 +287,12 @@ public class PresenceServiceTests
         Assert.Single(ipc.SentActivities);
         Assert.Equal("vscode", ipc.SentActivities[0].Activity.RuleId);
 
-        // Discord restarts (pipe drops) while user keeps Discord focused and VS Code in background.
         now = now.AddSeconds(2);
         ipc.ServerAlive = false;
         await service.TickOnceAsync();
         Assert.Equal(DiscordConnectionState.Disconnected, service.CurrentSnapshot.ConnectionState);
         Assert.False(ipc.IsConnected);
 
-        // Discord comes back up -> Presence reconnects and resends immediately with preserved session start.
         now = now.AddSeconds(3);
         ipc.ServerAlive = true;
         await service.TickOnceAsync();
@@ -311,12 +300,10 @@ public class PresenceServiceTests
         Assert.Equal(2, ipc.SentActivities.Count);
         Assert.Equal(ipc.SentActivities[0].StartUnix, ipc.SentActivities[1].StartUnix);
 
-        // 4s later: no duplicate send yet (confirmation resend is at +8s).
         now = now.AddSeconds(4);
         await service.TickOnceAsync();
         Assert.Equal(2, ipc.SentActivities.Count);
 
-        // 8s after reconnect: one confirmation resend fires for cold-start gateway readiness.
         now = now.AddSeconds(5);
         await service.TickOnceAsync();
         Assert.Equal(3, ipc.SentActivities.Count);
@@ -343,14 +330,12 @@ public class PresenceServiceTests
         await service.TickOnceAsync();
         Assert.Equal("figma", service.CurrentSnapshot.Activity?.RuleId);
 
-        // Disable Figma -> immediately falls back to VS Code.
         cfg.Apps.First(r => r.Id == "figma").Enabled = false;
         service.ReloadConfig(cfg);
         await service.TickOnceAsync();
         Assert.Equal("vscode", service.CurrentSnapshot.Activity?.RuleId);
         Assert.Equal(0, ipc.ClearCount);
 
-        // Disable VS Code too -> no enabled apps remain -> clears Discord activity.
         cfg.Apps.First(r => r.Id == "vscode").Enabled = false;
         service.ReloadConfig(cfg);
         await service.TickOnceAsync();
@@ -379,20 +364,17 @@ public class PresenceServiceTests
         await service.TickOnceAsync();
         Assert.Equal("vscode", service.CurrentSnapshot.Activity?.RuleId);
 
-        // Focusing incognito browser immediately clears presence and sets IsIncognitoHidden.
         env.Foreground = incognitoChrome;
         await service.TickOnceAsync();
         Assert.True(service.CurrentSnapshot.IsIncognitoHidden);
         Assert.Null(service.CurrentSnapshot.Activity);
         Assert.Equal(1, ipc.ClearCount);
 
-        // Switching to Discord with incognito in background skips incognito and shows enabled VS Code.
         env.Foreground = discord;
         await service.TickOnceAsync();
         Assert.False(service.CurrentSnapshot.IsIncognitoHidden);
         Assert.Equal("vscode", service.CurrentSnapshot.Activity?.RuleId);
 
-        // With browser detection disabled, incognito browser in foreground does not disturb active VS Code.
         cfg.Browser.Enabled = false;
         service.ReloadConfig(cfg);
         env.Foreground = incognitoChrome;
@@ -452,7 +434,6 @@ public class PresenceServiceTests
         await service.TickOnceAsync();
         Assert.Equal("claude-code", service.CurrentSnapshot.Activity?.RuleId);
 
-        // Disable CLI rule -> falls back to VS Code.
         claudeCodeRule.Enabled = false;
         service.ReloadConfig(cfg);
         await service.TickOnceAsync();

@@ -9,7 +9,6 @@ public static class ProcessInspector
     private const uint Th32csSnapProcess = 0x00000002;
     private const uint ProcessVmRead = 0x0010;
     private const uint ProcessQueryLimitedInformation = 0x1000;
-    private const uint StillActive = 259;
 
     // 64-bit PEB / RTL_USER_PROCESS_PARAMETERS offsets on Windows x64.
     private const int PebProcessParametersOffset = 0x20;
@@ -107,10 +106,6 @@ public static class ProcessInspector
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetExitCodeProcess(nint hProcess, out uint lpExitCode);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CloseHandle(nint hObject);
 
     [DllImport("ntdll.dll")]
@@ -127,29 +122,6 @@ public static class ProcessInspector
 
     public static bool IsTerminalProcess(string processName) =>
         !string.IsNullOrWhiteSpace(processName) && TerminalProcesses.Contains(processName);
-
-    public static bool IsProcessAlive(int pid)
-    {
-        if (pid <= 0)
-        {
-            return false;
-        }
-
-        var handle = OpenProcess(ProcessQueryLimitedInformation, false, (uint)pid);
-        if (handle == 0)
-        {
-            return false;
-        }
-
-        try
-        {
-            return GetExitCodeProcess(handle, out var exitCode) && exitCode == StillActive;
-        }
-        finally
-        {
-            CloseHandle(handle);
-        }
-    }
 
     public static CliMatch? FindActiveCliTool(
         int foregroundPid,

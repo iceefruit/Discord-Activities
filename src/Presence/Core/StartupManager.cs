@@ -32,7 +32,6 @@ public static class StartupManager
         }
         catch
         {
-            // Ignore registry permission errors in restricted environments.
         }
     }
 

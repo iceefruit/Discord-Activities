@@ -97,7 +97,6 @@ public partial class App : Application
         }
         catch
         {
-            // Ignore IPC signaling errors if existing instance is closing.
         }
     }
 
@@ -228,7 +227,6 @@ public partial class App : Application
         }
         catch
         {
-            // Never crash while logging a crash.
         }
     }
 }

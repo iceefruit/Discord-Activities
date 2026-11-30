@@ -46,7 +46,6 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- Row 0: Custom Monochrome Titlebar -->
             <Border Grid.Row="0"
                     BorderBrush="{DynamicResource BorderSubtle}"
                     BorderThickness="0,0,0,1"
@@ -58,7 +57,6 @@
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <!-- Minimalist Monochrome Ring Mark -->
                         <Grid Width="14" Height="14" Margin="0,0,9,0" VerticalAlignment="Center">
                             <Ellipse Stroke="{DynamicResource AccentPrimary}" StrokeThickness="1.5" />
                             <Ellipse Width="5" Height="5" Fill="{DynamicResource AccentPrimary}" />
@@ -76,7 +74,6 @@
                                 Margin="12,0"
                                 VerticalAlignment="Center" />
 
-                        <!-- Connection Status Indicator -->
                         <Grid Width="8" Height="8" Margin="0,0,7,0" VerticalAlignment="Center">
                             <Ellipse Stroke="{DynamicResource TextMuted}"
                                      StrokeThickness="1.3"
@@ -145,7 +142,6 @@
                 </Grid>
             </Border>
 
-            <!-- Row 1: Missing Client ID Banner -->
             <Border Grid.Row="1"
                     Margin="18,14,18,0"
                     Background="{DynamicResource BgElevated}"
@@ -176,7 +172,6 @@
                 </Grid>
             </Border>
 
-            <!-- Row 2: Live Activity Preview Strip -->
             <Border Grid.Row="2"
                     Margin="18,14,18,0"
                     Background="{DynamicResource BgSurface}"
@@ -261,7 +256,6 @@
                 </Grid>
             </Border>
 
-            <!-- Row 3: Segmented Navigation -->
             <Border Grid.Row="3"
                     Margin="18,14,18,0"
                     Background="{DynamicResource BgElevated}"
@@ -287,10 +281,9 @@
                 </StackPanel>
             </Border>
 
-            <!-- Row 4: Dynamic View Content -->
             <Grid Grid.Row="4" Margin="18,14,18,18">
 
-                <!-- APPS VIEW -->
+                <!-- Apps -->
                 <Grid>
                     <Grid.Style>
                         <Style TargetType="Grid">
@@ -309,7 +302,6 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <!-- Search + Category Filters + Add Button -->
                     <Grid Grid.Row="0" Margin="0,0,0,10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -362,7 +354,6 @@
                                 Command="{Binding AddAppCommand}" />
                     </Grid>
 
-                    <!-- Flat Hairline-Divided Apps List -->
                     <Border Grid.Row="1"
                             Background="{DynamicResource BgSurface}"
                             BorderBrush="{DynamicResource BorderDefault}"
@@ -452,7 +443,6 @@
                                 </ItemsControl>
                             </ScrollViewer>
 
-                            <!-- Empty Filter State -->
                             <StackPanel VerticalAlignment="Center"
                                         HorizontalAlignment="Center"
                                         Visibility="{Binding HasFilteredApps, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
@@ -470,7 +460,6 @@
                         </Grid>
                     </Border>
 
-                    <!-- Browser Off Footer Bar -->
                     <Border Grid.Row="2"
                             Margin="0,10,0,0"
                             Background="{DynamicResource BgSurface}"
@@ -496,7 +485,7 @@
                     </Border>
                 </Grid>
 
-                <!-- BROWSER VIEW -->
+                <!-- Browser -->
                 <Grid>
                     <Grid.Style>
                         <Style TargetType="Grid">
@@ -516,7 +505,6 @@
                                     BorderThickness="1"
                                     CornerRadius="8">
                                 <StackPanel>
-                                    <!-- Row 1: Master Browser Toggle -->
                                     <Border BorderBrush="{DynamicResource BorderSubtle}"
                                             BorderThickness="0,0,0,1"
                                             Padding="16,14">
@@ -543,7 +531,6 @@
                                         </Grid>
                                     </Border>
 
-                                    <!-- Row 2: Media Titles -->
                                     <Border BorderBrush="{DynamicResource BorderSubtle}"
                                             BorderThickness="0,0,0,1"
                                             Padding="16,13">
@@ -568,7 +555,6 @@
                                         </Grid>
                                     </Border>
 
-                                    <!-- Row 3: General Webpage Titles -->
                                     <Border Padding="16,13">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
@@ -594,7 +580,6 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- Browser Client ID -->
                             <Border Margin="0,12,0,0"
                                     Background="{DynamicResource BgSurface}"
                                     BorderBrush="{DynamicResource BorderDefault}"
@@ -616,7 +601,6 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- Monochrome Privacy Notice -->
                             <Border Margin="0,12,0,0"
                                     Background="{DynamicResource BgElevated}"
                                     BorderBrush="{DynamicResource BorderDefault}"
@@ -648,7 +632,7 @@
                     </ScrollViewer>
                 </Grid>
 
-                <!-- SETTINGS VIEW -->
+                <!-- Settings -->
                 <Grid>
                     <Grid.Style>
                         <Style TargetType="Grid">
@@ -663,13 +647,11 @@
 
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel>
-                            <!-- Timing & Appearance Sliders + Switches -->
                             <Border Background="{DynamicResource BgSurface}"
                                     BorderBrush="{DynamicResource BorderDefault}"
                                     BorderThickness="1"
                                     CornerRadius="8">
                                 <StackPanel>
-                                    <!-- Poll Interval Slider -->
                                     <Border BorderBrush="{DynamicResource BorderSubtle}"
                                             BorderThickness="0,0,0,1"
                                             Padding="16,13">
@@ -708,7 +690,6 @@
                                         </Grid>
                                     </Border>
 
-                                    <!-- Window Opacity Slider -->
                                     <Border BorderBrush="{DynamicResource BorderSubtle}"
                                             BorderThickness="0,0,0,1"
                                             Padding="16,13">
@@ -747,7 +728,6 @@
                                         </Grid>
                                     </Border>
 
-                                    <!-- Dark Mode Toggle -->
                                     <Border BorderBrush="{DynamicResource BorderSubtle}"
                                             BorderThickness="0,0,0,1"
                                             Padding="16,12">
@@ -766,7 +746,6 @@
                                         </Grid>
                                     </Border>
 
-                                    <!-- Keep Sticky -->
                                     <Border BorderBrush="{DynamicResource BorderSubtle}"
                                             BorderThickness="0,0,0,1"
                                             Padding="16,12">
@@ -785,7 +764,6 @@
                                         </Grid>
                                     </Border>
 
-                                    <!-- Minimize to Tray -->
                                     <Border BorderBrush="{DynamicResource BorderSubtle}"
                                             BorderThickness="0,0,0,1"
                                             Padding="16,12">
@@ -804,7 +782,6 @@
                                         </Grid>
                                     </Border>
 
-                                    <!-- Start with Windows -->
                                     <Border Padding="16,12">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
@@ -823,7 +800,6 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- Default Discord Client ID -->
                             <Border Margin="0,12,0,0"
                                     Background="{DynamicResource BgSurface}"
                                     BorderBrush="{DynamicResource BorderDefault}"
@@ -863,7 +839,6 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- Footer Utility Buttons -->
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                 <Button Content="Config Folder"
                                         Style="{StaticResource SecondaryButton}"

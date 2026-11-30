@@ -32,7 +32,6 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- Header -->
             <Border Grid.Row="0"
                     BorderBrush="{DynamicResource BorderSubtle}"
                     BorderThickness="0,0,0,1"
@@ -61,7 +60,6 @@
                 </Grid>
             </Border>
 
-            <!-- Body -->
             <TextBlock x:Name="MessageText"
                        Grid.Row="1"
                        Margin="16,16,16,18"
@@ -70,7 +68,6 @@
                        Foreground="{DynamicResource TextSecondary}"
                        TextWrapping="Wrap" />
 
-            <!-- Footer -->
             <Border Grid.Row="2"
                     Background="{DynamicResource BgSurface}"
                     BorderBrush="{DynamicResource BorderSubtle}"

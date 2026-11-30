@@ -58,7 +58,6 @@ public sealed class DiscordIpcClient : IDiscordIpcClient
         nint lpBytesLeftThisMessage);
 
     public bool IsConnected => _pipe is { IsConnected: true };
-    public string ConnectedClientId => _connectedClientId;
 
     public static byte[] EncodeFrame(uint opcode, string json)
     {
@@ -320,7 +319,7 @@ public sealed class DiscordIpcClient : IDiscordIpcClient
         timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(timeoutMs));
 
         var header = new byte[8];
-        await ReadExactAsync(_pipe, header, timeoutCts.Token).ConfigureAwait(false);
+        await _pipe.ReadExactlyAsync(header, timeoutCts.Token).ConfigureAwait(false);
 
         var respOpcode = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(0, 4));
         var length = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(4, 4));
@@ -332,25 +331,10 @@ public sealed class DiscordIpcClient : IDiscordIpcClient
         var payload = new byte[length];
         if (length > 0)
         {
-            await ReadExactAsync(_pipe, payload, timeoutCts.Token).ConfigureAwait(false);
+            await _pipe.ReadExactlyAsync(payload, timeoutCts.Token).ConfigureAwait(false);
         }
 
         return (respOpcode, Encoding.UTF8.GetString(payload));
-    }
-
-    private static async Task ReadExactAsync(Stream stream, byte[] buffer, CancellationToken ct)
-    {
-        var offset = 0;
-        while (offset < buffer.Length)
-        {
-            var read = await stream.ReadAsync(buffer.AsMemory(offset, buffer.Length - offset), ct).ConfigureAwait(false);
-            if (read == 0)
-            {
-                throw new EndOfStreamException("Discord IPC pipe closed.");
-            }
-
-            offset += read;
-        }
     }
 
     private void DisconnectLocked()
@@ -364,7 +348,6 @@ public sealed class DiscordIpcClient : IDiscordIpcClient
             }
             catch
             {
-                // Ignore dispose errors on broken pipe.
             }
 
             _pipe = null;

@@ -196,223 +196,68 @@ public class ConfigStore
         config.ConfigVersion = CurrentConfigVersion;
     }
 
-    public static List<AppRule> CreateDefaultRules() =>
-    [
-        new AppRule
+    public static List<AppRule> CreateDefaultRules()
+    {
+        static AppRule Desktop(string id, string name, string[] processNames, ParserMode parser, string imageUrl) => new()
         {
-            Id = "vscode",
-            Name = "Visual Studio Code",
+            Id = id,
+            Name = name,
             Category = AppCategory.Desktop,
             Enabled = true,
-            ProcessNames = ["Code", "Code - Insiders", "VSCodium"],
-            Parser = ParserMode.VsCodeLike,
+            ProcessNames = [.. processNames],
+            Parser = parser,
             ActivityType = ActivityKind.Watching,
-            ImageUrl = Icon("visual-studio-code.png"),
+            ImageUrl = imageUrl,
             ShowFileName = true
-        },
-        new AppRule
+        };
+
+        static AppRule Generic(string id, string name, string[] processNames, string details, string state, string imageUrl) => new()
         {
-            Id = "antigravity",
-            Name = "Antigravity",
+            Id = id,
+            Name = name,
             Category = AppCategory.Desktop,
             Enabled = true,
-            ProcessNames = ["Antigravity"],
-            Parser = ParserMode.VsCodeLike,
-            ActivityType = ActivityKind.Watching,
-            ImageUrl = AntigravityIconUrl,
-            ShowFileName = true
-        },
-        new AppRule
-        {
-            Id = "cursor",
-            Name = "Cursor",
-            Category = AppCategory.Desktop,
-            Enabled = true,
-            ProcessNames = ["Cursor"],
-            Parser = ParserMode.VsCodeLike,
-            ActivityType = ActivityKind.Watching,
-            ImageUrl = CursorIconUrl,
-            ShowFileName = true
-        },
-        new AppRule
-        {
-            Id = "windsurf",
-            Name = "Windsurf",
-            Category = AppCategory.Desktop,
-            Enabled = true,
-            ProcessNames = ["Windsurf"],
-            Parser = ParserMode.VsCodeLike,
-            ActivityType = ActivityKind.Watching,
-            ImageUrl = WindsurfIconUrl,
-            ShowFileName = true
-        },
-        new AppRule
-        {
-            Id = "claude-desktop",
-            Name = "Claude",
-            Category = AppCategory.Desktop,
-            Enabled = true,
-            ProcessNames = ["Claude"],
-            Parser = ParserMode.ClaudeDesktop,
-            ActivityType = ActivityKind.Watching,
-            ImageUrl = Icon("claude-ai.png")
-        },
-        new AppRule
-        {
-            Id = "codex-desktop",
-            Name = "Codex",
-            Category = AppCategory.Desktop,
-            Enabled = true,
-            ProcessNames = ["Codex"],
-            Parser = ParserMode.CodexDesktop,
-            ActivityType = ActivityKind.Watching,
-            ImageUrl = Icon("openai.png")
-        },
-        new AppRule
-        {
-            Id = "blender",
-            Name = "Blender",
-            Category = AppCategory.Desktop,
-            Enabled = true,
-            ProcessNames = ["blender"],
-            Parser = ParserMode.Blender,
-            ActivityType = ActivityKind.Watching,
-            ImageUrl = BlenderIconUrl
-        },
-        new AppRule
-        {
-            Id = "figma",
-            Name = "Figma",
-            Category = AppCategory.Desktop,
-            Enabled = true,
-            ProcessNames = ["Figma"],
-            Parser = ParserMode.Figma,
-            ActivityType = ActivityKind.Watching,
-            ImageUrl = FigmaIconUrl
-        },
-        new AppRule
-        {
-            Id = "visualstudio",
-            Name = "Visual Studio",
-            Category = AppCategory.Desktop,
-            Enabled = true,
-            ProcessNames = ["devenv"],
-            Parser = ParserMode.VisualStudio,
-            ActivityType = ActivityKind.Watching,
-            ImageUrl = VisualStudioIconUrl
-        },
-        new AppRule
-        {
-            Id = "jetbrains",
-            Name = "JetBrains IDE",
-            Category = AppCategory.Desktop,
-            Enabled = true,
-            ProcessNames = ["idea64", "pycharm64", "webstorm64", "rider64", "clion64", "goland64"],
-            Parser = ParserMode.JetBrains,
-            ActivityType = ActivityKind.Watching,
-            ImageUrl = JetBrainsIconUrl,
-            ShowFileName = true
-        },
-        new AppRule
-        {
-            Id = "unity",
-            Name = "Unity",
-            Category = AppCategory.Desktop,
-            Enabled = true,
-            ProcessNames = ["Unity"],
+            ProcessNames = [.. processNames],
             Parser = ParserMode.Generic,
             ActivityType = ActivityKind.Watching,
-            DetailsTemplate = "{title}",
-            StateTemplate = "Unity Editor",
-            ImageUrl = UnityIconUrl
-        },
-        new AppRule
+            DetailsTemplate = details,
+            StateTemplate = state,
+            ImageUrl = imageUrl
+        };
+
+        static AppRule Cli(string id, string name, string[] processNames, string[] keywords, string imageUrl) => new()
         {
-            Id = "godot",
-            Name = "Godot",
-            Category = AppCategory.Desktop,
-            Enabled = true,
-            ProcessNames = ["Godot", "Godot_v4"],
-            Parser = ParserMode.Generic,
-            ActivityType = ActivityKind.Watching,
-            DetailsTemplate = "{title}",
-            StateTemplate = "Godot Engine",
-            ImageUrl = Icon("godot.png")
-        },
-        new AppRule
-        {
-            Id = "obsidian",
-            Name = "Obsidian",
-            Category = AppCategory.Desktop,
-            Enabled = true,
-            ProcessNames = ["Obsidian"],
-            Parser = ParserMode.Generic,
-            ActivityType = ActivityKind.Watching,
-            DetailsTemplate = "{title}",
-            StateTemplate = "Obsidian",
-            ImageUrl = Icon("obsidian.png")
-        },
-        new AppRule
-        {
-            Id = "notion",
-            Name = "Notion",
-            Category = AppCategory.Desktop,
-            Enabled = true,
-            ProcessNames = ["Notion"],
-            Parser = ParserMode.Generic,
-            ActivityType = ActivityKind.Watching,
-            DetailsTemplate = "{title}",
-            StateTemplate = "Notion",
-            ImageUrl = Icon("notion.png")
-        },
-        new AppRule
-        {
-            Id = "fl-studio",
-            Name = "FL Studio",
-            Category = AppCategory.Desktop,
-            Enabled = true,
-            ProcessNames = ["FL64", "FL"],
-            Parser = ParserMode.Generic,
-            ActivityType = ActivityKind.Watching,
-            DetailsTemplate = "Making music",
-            StateTemplate = "FL Studio",
-            ImageUrl = Icon("fl-studio.png")
-        },
-        new AppRule
-        {
-            Id = "claude-code",
-            Name = "Claude Code",
+            Id = id,
+            Name = name,
             Category = AppCategory.Cli,
             Enabled = true,
-            ProcessNames = ["claude"],
-            CommandKeywords = ["claude", "@anthropic-ai/claude-code"],
+            ProcessNames = [.. processNames],
+            CommandKeywords = [.. keywords],
             Parser = ParserMode.CliCwd,
             ActivityType = ActivityKind.Watching,
-            ImageUrl = Icon("claude-ai.png")
-        },
-        new AppRule
-        {
-            Id = "codex-cli",
-            Name = "Codex CLI",
-            Category = AppCategory.Cli,
-            Enabled = true,
-            ProcessNames = ["codex"],
-            CommandKeywords = ["codex", "@openai/codex"],
-            Parser = ParserMode.CliCwd,
-            ActivityType = ActivityKind.Watching,
-            ImageUrl = Icon("openai.png")
-        },
-        new AppRule
-        {
-            Id = "neovim",
-            Name = "Neovim",
-            Category = AppCategory.Cli,
-            Enabled = true,
-            ProcessNames = ["nvim"],
-            CommandKeywords = ["nvim"],
-            Parser = ParserMode.CliCwd,
-            ActivityType = ActivityKind.Watching,
-            ImageUrl = Icon("neovim.png")
-        }
-    ];
+            ImageUrl = imageUrl
+        };
+
+        return
+        [
+            Desktop("vscode", "Visual Studio Code", ["Code", "Code - Insiders", "VSCodium"], ParserMode.VsCodeLike, Icon("visual-studio-code.png")),
+            Desktop("antigravity", "Antigravity", ["Antigravity"], ParserMode.VsCodeLike, AntigravityIconUrl),
+            Desktop("cursor", "Cursor", ["Cursor"], ParserMode.VsCodeLike, CursorIconUrl),
+            Desktop("windsurf", "Windsurf", ["Windsurf"], ParserMode.VsCodeLike, WindsurfIconUrl),
+            Desktop("claude-desktop", "Claude", ["Claude"], ParserMode.ClaudeDesktop, Icon("claude-ai.png")),
+            Desktop("codex-desktop", "Codex", ["Codex"], ParserMode.CodexDesktop, Icon("openai.png")),
+            Desktop("blender", "Blender", ["blender"], ParserMode.Blender, BlenderIconUrl),
+            Desktop("figma", "Figma", ["Figma"], ParserMode.Figma, FigmaIconUrl),
+            Desktop("visualstudio", "Visual Studio", ["devenv"], ParserMode.VisualStudio, VisualStudioIconUrl),
+            Desktop("jetbrains", "JetBrains IDE", ["idea64", "pycharm64", "webstorm64", "rider64", "clion64", "goland64"], ParserMode.JetBrains, JetBrainsIconUrl),
+            Generic("unity", "Unity", ["Unity"], "{title}", "Unity Editor", UnityIconUrl),
+            Generic("godot", "Godot", ["Godot", "Godot_v4"], "{title}", "Godot Engine", Icon("godot.png")),
+            Generic("obsidian", "Obsidian", ["Obsidian"], "{title}", "Obsidian", Icon("obsidian.png")),
+            Generic("notion", "Notion", ["Notion"], "{title}", "Notion", Icon("notion.png")),
+            Generic("fl-studio", "FL Studio", ["FL64", "FL"], "Making music", "FL Studio", Icon("fl-studio.png")),
+            Cli("claude-code", "Claude Code", ["claude"], ["claude", "@anthropic-ai/claude-code"], Icon("claude-ai.png")),
+            Cli("codex-cli", "Codex CLI", ["codex"], ["codex", "@openai/codex"], Icon("openai.png")),
+            Cli("neovim", "Neovim", ["nvim"], ["nvim"], Icon("neovim.png"))
+        ];
+    }
 }

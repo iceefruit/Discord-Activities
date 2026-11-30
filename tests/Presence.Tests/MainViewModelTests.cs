@@ -164,7 +164,7 @@ public class MainViewModelTests
     }
 
     [Fact]
-    public void MonochromeResourceDictionaries_ParseCleanly()
+    public void ResourceDictionariesAndWindows_LoadCleanly()
     {
         Exception? threadEx = null;
         var thread = new Thread(() =>

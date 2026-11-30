@@ -5,6 +5,8 @@ namespace Presence.Tests;
 
 public class TitleParserTests
 {
+    private const string DefaultClientId = "1576874609507049613";
+
     private static ForegroundWindowInfo MakeWin(string proc, string title, int pid = 100) =>
         new(0, pid, proc, string.Empty, title);
 
@@ -15,7 +17,7 @@ public class TitleParserTests
         var act = TitleParser.ParseRuleActivity(
             rule,
             MakeWin("Code", "● MainWindow.xaml.cs - Discord RDP - Visual Studio Code"),
-            "1576874609507049613");
+            DefaultClientId);
 
         Assert.Equal(2, act.StatusDisplayType);
         Assert.Equal("Visual Studio Code", act.Details);
@@ -31,7 +33,7 @@ public class TitleParserTests
         var act = TitleParser.ParseRuleActivity(
             rule,
             MakeWin("Code", "MainWindow.xaml.cs - Discord RDP - Visual Studio Code"),
-            "1576874609507049613");
+            DefaultClientId);
 
         Assert.Equal(0, act.StatusDisplayType);
         Assert.Equal("In Discord RDP", act.Details);
@@ -47,7 +49,7 @@ public class TitleParserTests
         var act = TitleParser.ParseRuleActivity(
             rule,
             MakeWin("Code", "server.ts - api-service [SSH: dev] - Visual Studio Code"),
-            "1576874609507049613");
+            DefaultClientId);
 
         Assert.Equal("Visual Studio Code", act.Details);
         Assert.Equal("In api-service", act.State);
@@ -55,7 +57,7 @@ public class TitleParserTests
         var folderOnly = TitleParser.ParseRuleActivity(
             rule,
             MakeWin("Code", "my-repo - Visual Studio Code"),
-            "1576874609507049613");
+            DefaultClientId);
         Assert.Equal("Visual Studio Code", folderOnly.Details);
         Assert.Equal("In my-repo", folderOnly.State);
     }
@@ -68,7 +70,7 @@ public class TitleParserTests
         var withFile = TitleParser.ParseRuleActivity(
             rule,
             MakeWin("Antigravity", "App.xaml.cs - my-project - Antigravity"),
-            "1576874609507049613");
+            DefaultClientId);
         Assert.Equal(2, withFile.StatusDisplayType);
         Assert.Equal("Antigravity", withFile.Details);
         Assert.Equal("In my-project - App.xaml.cs", withFile.State);
@@ -76,14 +78,14 @@ public class TitleParserTests
         var folderOnly = TitleParser.ParseRuleActivity(
             rule,
             MakeWin("Antigravity", "my-project - Antigravity"),
-            "1576874609507049613");
+            DefaultClientId);
         Assert.Equal("Antigravity", folderOnly.Details);
         Assert.Equal("In my-project", folderOnly.State);
 
         var middleAppWithFile = TitleParser.ParseRuleActivity(
             rule,
             MakeWin("Antigravity", "Discord RDP - Antigravity - Discord Rich Presence App"),
-            "1576874609507049613");
+            DefaultClientId);
         Assert.Equal("Antigravity", middleAppWithFile.Details);
         Assert.Equal("In Discord RDP - Discord Rich Presence App", middleAppWithFile.State);
 
@@ -91,14 +93,14 @@ public class TitleParserTests
         var middleAppHidden = TitleParser.ParseRuleActivity(
             rule,
             MakeWin("Antigravity", "Discord RDP - Antigravity - Discord Rich Presence App"),
-            "1576874609507049613");
+            DefaultClientId);
         Assert.Equal("Antigravity", middleAppHidden.Details);
         Assert.Equal("In Discord RDP", middleAppHidden.State);
 
         var middleFileHidden = TitleParser.ParseRuleActivity(
             rule,
             MakeWin("Antigravity", "Discord RDP - Antigravity - MainWindow.xaml.cs"),
-            "1576874609507049613");
+            DefaultClientId);
         Assert.Equal("In Discord RDP", middleFileHidden.State);
     }
 
@@ -109,19 +111,19 @@ public class TitleParserTests
 
         var blender = rules.First(r => r.Id == "blender");
         blender.ShowFileName = false;
-        var blenderAct = TitleParser.ParseRuleActivity(blender, MakeWin("blender", @"Blender* [C:\art\donut.blend]"), "1576874609507049613");
+        var blenderAct = TitleParser.ParseRuleActivity(blender, MakeWin("blender", @"Blender* [C:\art\donut.blend]"), DefaultClientId);
         Assert.Equal("Blender", blenderAct.Details);
         Assert.Equal("Working in Blender", blenderAct.State);
 
         var figma = rules.First(r => r.Id == "figma");
         figma.ShowFileName = false;
-        var figmaAct = TitleParser.ParseRuleActivity(figma, MakeWin("Figma", "Landing Page – Figma"), "1576874609507049613");
+        var figmaAct = TitleParser.ParseRuleActivity(figma, MakeWin("Figma", "Landing Page – Figma"), DefaultClientId);
         Assert.Equal("Figma", figmaAct.Details);
         Assert.Equal("Designing in Figma", figmaAct.State);
 
         var claude = rules.First(r => r.Id == "claude-desktop");
         claude.ShowFileName = false;
-        var claudeAct = TitleParser.ParseRuleActivity(claude, MakeWin("Claude", "Secret Chat - Claude"), "1576874609507049613");
+        var claudeAct = TitleParser.ParseRuleActivity(claude, MakeWin("Claude", "Secret Chat - Claude"), DefaultClientId);
         Assert.Equal("Claude", claudeAct.Details);
         Assert.Equal("Active", claudeAct.State);
     }
@@ -133,7 +135,7 @@ public class TitleParserTests
     public void Blender_ExtractsSceneFile(string title, string expectedState)
     {
         var rule = ConfigStore.CreateDefaultRules().First(r => r.Id == "blender");
-        var act = TitleParser.ParseRuleActivity(rule, MakeWin("blender", title), "1576874609507049613");
+        var act = TitleParser.ParseRuleActivity(rule, MakeWin("blender", title), DefaultClientId);
 
         Assert.Equal(2, act.StatusDisplayType);
         Assert.Equal("Blender", act.Details);
@@ -147,7 +149,7 @@ public class TitleParserTests
     public void Figma_ExtractsDesignFile(string title, string expectedState)
     {
         var rule = ConfigStore.CreateDefaultRules().First(r => r.Id == "figma");
-        var act = TitleParser.ParseRuleActivity(rule, MakeWin("Figma", title), "1576874609507049613");
+        var act = TitleParser.ParseRuleActivity(rule, MakeWin("Figma", title), DefaultClientId);
 
         Assert.Equal(2, act.StatusDisplayType);
         Assert.Equal("Figma", act.Details);
@@ -161,12 +163,12 @@ public class TitleParserTests
         var claude = rules.First(r => r.Id == "claude-desktop");
         var codex = rules.First(r => r.Id == "codex-desktop");
 
-        var claudeAct = TitleParser.ParseRuleActivity(claude, MakeWin("Claude", "Refactor IPC client - Claude"), "1576874609507049613");
+        var claudeAct = TitleParser.ParseRuleActivity(claude, MakeWin("Claude", "Refactor IPC client - Claude"), DefaultClientId);
         Assert.Equal(2, claudeAct.StatusDisplayType);
         Assert.Equal("Claude", claudeAct.Details);
         Assert.Equal("Refactor IPC client", claudeAct.State);
 
-        var codexAct = TitleParser.ParseRuleActivity(codex, MakeWin("Codex", "api-gateway - Codex"), "1576874609507049613");
+        var codexAct = TitleParser.ParseRuleActivity(codex, MakeWin("Codex", "api-gateway - Codex"), DefaultClientId);
         Assert.Equal(2, codexAct.StatusDisplayType);
         Assert.Equal("Codex", codexAct.Details);
         Assert.Equal("In api-gateway", codexAct.State);
@@ -179,12 +181,12 @@ public class TitleParserTests
         var claudeCode = rules.First(r => r.Id == "claude-code");
         var codexCli = rules.First(r => r.Id == "codex-cli");
 
-        var act1 = TitleParser.BuildCliActivity(claudeCode, 200, "my-app", "1576874609507049613");
+        var act1 = TitleParser.BuildCliActivity(claudeCode, 200, "my-app", DefaultClientId);
         Assert.Equal(2, act1.StatusDisplayType);
         Assert.Equal("Claude Code", act1.Details);
         Assert.Equal("In my-app", act1.State);
 
-        var act2 = TitleParser.BuildCliActivity(codexCli, 201, "backend", "1576874609507049613");
+        var act2 = TitleParser.BuildCliActivity(codexCli, 201, "backend", DefaultClientId);
         Assert.Equal(2, act2.StatusDisplayType);
         Assert.Equal("Codex CLI", act2.Details);
         Assert.Equal("In backend", act2.State);
@@ -198,7 +200,7 @@ public class TitleParserTests
         var yt = TitleParser.ParseBrowserActivity(
             MakeWin("chrome", "(3) Building a Synth - YouTube - Google Chrome"),
             settings,
-            "1576874609507049613");
+            DefaultClientId);
         Assert.Equal(ActivityKind.Watching, yt.Kind);
         Assert.Equal(1, yt.StatusDisplayType);
         Assert.Equal("Building a Synth", yt.Details);
@@ -207,14 +209,14 @@ public class TitleParserTests
         var ytHome = TitleParser.ParseBrowserActivity(
             MakeWin("chrome", "YouTube - Google Chrome"),
             settings,
-            "1576874609507049613");
+            DefaultClientId);
         Assert.Equal("Browsing YouTube", ytHome.Details);
         Assert.Equal("YouTube", ytHome.State);
 
         var ytPwaPrefix = TitleParser.ParseBrowserActivity(
             MakeWin("chrome", "YouTube - My Video"),
             settings,
-            "1576874609507049613");
+            DefaultClientId);
         Assert.Equal("My Video", ytPwaPrefix.Details);
         Assert.Equal("YouTube", ytPwaPrefix.State);
 
@@ -228,7 +230,7 @@ public class TitleParserTests
         var ytPwaMedia = TitleParser.ParseBrowserActivity(
             MakeWin("chrome", "YouTube"),
             settings,
-            "1576874609507049613",
+            DefaultClientId,
             media);
         Assert.Equal(ActivityKind.Watching, ytPwaMedia.Kind);
         Assert.Equal("I Cook Dinner But My Budget Doubles Every Day", ytPwaMedia.Details);
@@ -240,7 +242,7 @@ public class TitleParserTests
         var twitch = TitleParser.ParseBrowserActivity(
             MakeWin("firefox", "coding stream - Twitch — Mozilla Firefox"),
             settings,
-            "1576874609507049613");
+            DefaultClientId);
         Assert.Equal(ActivityKind.Watching, twitch.Kind);
         Assert.Equal(1, twitch.StatusDisplayType);
         Assert.Equal("coding stream", twitch.Details);
@@ -249,14 +251,14 @@ public class TitleParserTests
         var netflix = TitleParser.ParseBrowserActivity(
             MakeWin("msedge", "Dark - Netflix and 4 more pages - Personal - Microsoft Edge"),
             settings,
-            "1576874609507049613");
+            DefaultClientId);
         Assert.Equal(ActivityKind.Watching, netflix.Kind);
         Assert.Equal("Netflix", netflix.State);
 
         var spotify = TitleParser.ParseBrowserActivity(
             MakeWin("chrome", "Track Name - Spotify - Google Chrome"),
             settings,
-            "1576874609507049613");
+            DefaultClientId);
         Assert.Equal(ActivityKind.Listening, spotify.Kind);
         Assert.Equal(1, spotify.StatusDisplayType);
         Assert.Equal("Track Name", spotify.Details);
@@ -265,14 +267,14 @@ public class TitleParserTests
         var searchHidden = TitleParser.ParseBrowserActivity(
             MakeWin("chrome", "c# named pipes - Google Search - Google Chrome"),
             settings,
-            "1576874609507049613");
+            DefaultClientId);
         Assert.Equal(ActivityKind.Watching, searchHidden.Kind);
         Assert.Equal("Searching the web", searchHidden.Details);
 
         var genericHidden = TitleParser.ParseBrowserActivity(
             MakeWin("chrome", "Private Bank Portal - Google Chrome"),
             settings,
-            "1576874609507049613");
+            DefaultClientId);
         Assert.Equal(ActivityKind.Watching, genericHidden.Kind);
         Assert.Equal("Browsing the web", genericHidden.Details);
 
@@ -280,7 +282,7 @@ public class TitleParserTests
         var searchShown = TitleParser.ParseBrowserActivity(
             MakeWin("chrome", "c# named pipes - Google Search - Google Chrome"),
             settings,
-            "1576874609507049613");
+            DefaultClientId);
         Assert.Equal("c# named pipes - Google Search", searchShown.Details);
     }
 
@@ -319,7 +321,7 @@ public class TitleParserTests
             StateTemplate = "{title}"
         };
 
-        var act = TitleParser.ParseRuleActivity(rule, MakeWin("Aseprite", "hero.aseprite"), "1576874609507049613");
+        var act = TitleParser.ParseRuleActivity(rule, MakeWin("Aseprite", "hero.aseprite"), DefaultClientId);
         Assert.Equal(2, act.StatusDisplayType);
         Assert.Equal("Drawing in Aseprite", act.Details);
         Assert.Equal("hero.aseprite", act.State);
@@ -336,7 +338,7 @@ public class TitleParserTests
         var rule = ConfigStore.CreateDefaultRules().First(r => r.Id == "antigravity");
         rule.ShowFileName = showFileName;
 
-        var act = TitleParser.ParseRuleActivity(rule, MakeWin("Antigravity", title), "1576874609507049613");
+        var act = TitleParser.ParseRuleActivity(rule, MakeWin("Antigravity", title), DefaultClientId);
         Assert.Equal("Antigravity", act.Details);
         Assert.Equal(expectedState, act.State);
     }
@@ -353,7 +355,7 @@ public class TitleParserTests
         var rule = ConfigStore.CreateDefaultRules().First(r => r.Id == "antigravity");
         rule.ShowFileName = showFileName;
 
-        var act = TitleParser.ParseRuleActivity(rule, MakeWin("Antigravity", title), "1576874609507049613");
+        var act = TitleParser.ParseRuleActivity(rule, MakeWin("Antigravity", title), DefaultClientId);
         Assert.Equal("Antigravity", act.Details);
         Assert.Equal(expectedState, act.State);
     }
@@ -368,7 +370,7 @@ public class TitleParserTests
         var act = TitleParser.ParseRuleActivity(
             rule,
             MakeWin("Antigravity", "MainWindow.xaml.cs - Discord RDP - Antigravity"),
-            "1576874609507049613");
+            DefaultClientId);
 
         Assert.Equal("In Discord RDP", act.State);
     }
@@ -380,13 +382,13 @@ public class TitleParserTests
 
         var unity = rules.First(r => r.Id == "unity");
         unity.ShowFileName = false;
-        var unityAct = TitleParser.ParseRuleActivity(unity, MakeWin("Unity", "SampleScene.unity - MyGame - Unity"), "1576874609507049613");
+        var unityAct = TitleParser.ParseRuleActivity(unity, MakeWin("Unity", "SampleScene.unity - MyGame - Unity"), DefaultClientId);
         Assert.Equal("Unity", unityAct.Details);
         Assert.Equal("Unity Editor", unityAct.State);
 
         var obsidian = rules.First(r => r.Id == "obsidian");
         obsidian.ShowFileName = false;
-        var obsidianAct = TitleParser.ParseRuleActivity(obsidian, MakeWin("Obsidian", "Secret Note - Vault - Obsidian"), "1576874609507049613");
+        var obsidianAct = TitleParser.ParseRuleActivity(obsidian, MakeWin("Obsidian", "Secret Note - Vault - Obsidian"), DefaultClientId);
         Assert.Equal("Obsidian", obsidianAct.Details);
         Assert.Equal("Active", obsidianAct.State);
     }

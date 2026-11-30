@@ -12,9 +12,9 @@ A lightweight Windows tray and desktop app that reads the window you are current
 
 ## Setup
 
-Zero setup required. Presence ships with a built-in public Application ID and uses Discord's `status_display_type` field, so every app (VS Code, Antigravity, Claude, Codex, Blender, Figma, YouTube, and custom apps) displays its own name cleanly on your Discord profile without needing to register separate Discord Developer Portal apps.
+Presence ships with a built-in default Discord Application ID and uses Discord's `status_display_type` field so each app (VS Code, Antigravity, Claude, Codex, Blender, Figma, YouTube, and custom rules) shows its own name on your Discord profile without registering separate Discord Developer Portal apps.
 
-If you want to use your own Application ID instead, you can change **Default Discord Client ID** in **Settings** or set a per-app **Custom Discord Client ID** when editing any rule.
+To use your own Application ID, set **Default Discord Client ID** in **Settings** or set a per-app **Custom Discord Client ID** on any rule.
 
 ## Build and run
 

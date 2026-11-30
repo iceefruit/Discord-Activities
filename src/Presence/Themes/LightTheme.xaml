@@ -1,6 +1,5 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- Pure Monochrome Light Palette -->
     <SolidColorBrush x:Key="BgCanvas" Color="#FFFFFF" />
     <SolidColorBrush x:Key="BgSurface" Color="#FAFAFA" />
     <SolidColorBrush x:Key="BgElevated" Color="#F4F4F5" />

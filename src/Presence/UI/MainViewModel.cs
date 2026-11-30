@@ -1,18 +1,14 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
-using System.Net.Http;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using Presence.Core;
 
 namespace Presence.UI;
 
 public sealed class MainViewModel : ObservableObject
 {
-    private static readonly HttpClient IconHttp = new() { Timeout = TimeSpan.FromSeconds(5) };
-
     private readonly ConfigStore _configStore;
     private readonly AppConfig _config;
     private readonly Action<AppConfig> _onConfigSaved;
@@ -36,7 +32,6 @@ public sealed class MainViewModel : ObservableObject
 
     private string _statusText = "Starting";
     private bool _isConnected;
-    private bool _isWarningState;
     private bool _isPaused;
     private string _previewBadgeText = "IDLE";
     private string _previewHeader = "No active app";
@@ -141,8 +136,6 @@ public sealed class MainViewModel : ObservableObject
     }
 
     public int TotalAppsCount => _allRules.Count;
-    public int EnabledAppsCount => _allRules.Count(r => r.Enabled);
-    public int FilteredAppsCount => FilteredApps.Count;
     public bool HasFilteredApps => FilteredApps.Count > 0;
     public string AppsTabLabel => $"Apps ({TotalAppsCount})";
 
@@ -156,12 +149,6 @@ public sealed class MainViewModel : ObservableObject
     {
         get => _isConnected;
         private set => SetProperty(ref _isConnected, value);
-    }
-
-    public bool IsWarningState
-    {
-        get => _isWarningState;
-        private set => SetProperty(ref _isWarningState, value);
     }
 
     public bool IsPaused
@@ -426,7 +413,6 @@ public sealed class MainViewModel : ObservableObject
         IsPaused = snapshot.IsPaused;
         StatusText = snapshot.StatusText;
         IsConnected = snapshot.ConnectionState == DiscordConnectionState.Connected;
-        IsWarningState = snapshot.ConnectionState is DiscordConnectionState.NoClientId or DiscordConnectionState.Error;
         OnPropertyChanged(nameof(ShowClientIdBanner));
 
         var activeRuleId = !snapshot.IsPaused && !snapshot.IsIncognitoHidden
@@ -464,13 +450,7 @@ public sealed class MainViewModel : ObservableObject
         }
 
         var act = snapshot.Activity;
-        var verb = act.Kind switch
-        {
-            Presence.Core.ActivityKind.Watching => "Watching",
-            Presence.Core.ActivityKind.Listening => "Listening to",
-            Presence.Core.ActivityKind.Competing => "Competing in",
-            _ => "Playing"
-        };
+        var verb = UiHelpers.ActivityVerb(act.Kind);
 
         var statusTarget = act.StatusDisplayType switch
         {
@@ -533,7 +513,6 @@ public sealed class MainViewModel : ObservableObject
 
     private void OnRuleToggled()
     {
-        OnPropertyChanged(nameof(EnabledAppsCount));
         SaveImmediate();
     }
 
@@ -566,8 +545,6 @@ public sealed class MainViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(TotalAppsCount));
-        OnPropertyChanged(nameof(EnabledAppsCount));
-        OnPropertyChanged(nameof(FilteredAppsCount));
         OnPropertyChanged(nameof(HasFilteredApps));
         OnPropertyChanged(nameof(AppsTabLabel));
     }
@@ -729,7 +706,6 @@ public sealed class MainViewModel : ObservableObject
         }
         catch (OperationCanceledException)
         {
-            // Superseded by newer change or flushed immediately.
         }
     }
 
@@ -759,26 +735,11 @@ public sealed class MainViewModel : ObservableObject
 
     private async Task LoadPreviewIconAsync(Uri uri, string requestedUrl)
     {
-        try
+        var bmp = await UiHelpers.TryLoadImageAsync(uri);
+        if (bmp is not null && string.Equals(_loadedPreviewIconUrl, requestedUrl, StringComparison.Ordinal))
         {
-            var bytes = await IconHttp.GetByteArrayAsync(uri);
-            using var ms = new MemoryStream(bytes);
-            var bmp = new BitmapImage();
-            bmp.BeginInit();
-            bmp.CacheOption = BitmapCacheOption.OnLoad;
-            bmp.StreamSource = ms;
-            bmp.EndInit();
-            bmp.Freeze();
-
-            if (string.Equals(_loadedPreviewIconUrl, requestedUrl, StringComparison.Ordinal))
-            {
-                PreviewIcon = bmp;
-                PreviewFallback = string.Empty;
-            }
-        }
-        catch
-        {
-            // Keep fallback letter on network/decode error.
+            PreviewIcon = bmp;
+            PreviewFallback = string.Empty;
         }
     }
 }

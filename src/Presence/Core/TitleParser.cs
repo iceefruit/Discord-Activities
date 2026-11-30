@@ -65,6 +65,30 @@ public static partial class TitleParser
         (" - Floorp", "Floorp")
     ];
 
+    private static readonly string[] SiteSeparators = [" - ", " — ", " – ", " | ", " · "];
+    private static readonly string[] DashSeparators = [" - ", " — ", " – "];
+    private static readonly string[] VisualStudioTags = [" (Administrator)", " (Running)", " (Debugging)"];
+
+    private sealed record MediaSite(
+        string Name,
+        string IdleDetails,
+        string HiddenDetails,
+        ActivityKind Kind,
+        string IconUrl,
+        string SessionPrefix);
+
+    private static readonly MediaSite[] MediaSites =
+    [
+        new("YouTube Music", "Browsing YouTube Music", "Listening to music", ActivityKind.Listening, ConfigStore.Icon("youtube-music.png"), "ytmusic"),
+        new("YouTube", "Browsing YouTube", "Watching a video", ActivityKind.Watching, ConfigStore.YouTubeSquareIconUrl, "youtube"),
+        new("Twitch", "Browsing Twitch", "Watching a stream", ActivityKind.Watching, ConfigStore.Icon("twitch.png"), "twitch"),
+        new("Netflix", "Browsing Netflix", "Watching Netflix", ActivityKind.Watching, ConfigStore.Icon("netflix.png"), "netflix"),
+        new("Prime Video", "Browsing Prime Video", "Watching Prime Video", ActivityKind.Watching, ConfigStore.Icon("prime-video.png"), "prime"),
+        new("Disney+", "Browsing Disney+", "Watching Disney+", ActivityKind.Watching, ConfigStore.Icon("disney-plus.png"), "disney"),
+        new("Crunchyroll", "Browsing Crunchyroll", "Watching anime", ActivityKind.Watching, ConfigStore.Icon("crunchyroll.png"), "crunchyroll"),
+        new("SoundCloud", "Browsing SoundCloud", "Listening on SoundCloud", ActivityKind.Listening, ConfigStore.Icon("soundcloud.png"), "soundcloud")
+    ];
+
     public static DetectedActivity ParseRuleActivity(AppRule rule, ForegroundWindowInfo win, string defaultClientId)
     {
         var clientId = ResolveClientId(rule.ClientId, defaultClientId);
@@ -118,20 +142,7 @@ public static partial class TitleParser
             statusDisplayType = 0;
         }
 
-        return new DetectedActivity(
-            RuleId: rule.Id,
-            AppName: rule.Name,
-            Kind: rule.ActivityType,
-            Details: details,
-            State: state,
-            LargeImage: rule.ImageUrl,
-            LargeText: rule.Name,
-            SmallImage: rule.SmallImageUrl,
-            SmallText: string.Empty,
-            ClientId: clientId,
-            SourcePid: pid,
-            SessionKey: $"{rule.Id}:{folderName}",
-            StatusDisplayType: statusDisplayType);
+        return CreateRuleActivity(rule, pid, details, state, clientId, $"{rule.Id}:{folderName}", statusDisplayType);
     }
 
     public static DetectedActivity ParseBrowserActivity(
@@ -149,87 +160,27 @@ public static partial class TitleParser
             ? media.Title.Trim()
             : string.Empty;
 
-        // Site-specific detection
-        if (TryExtractSiteTitle(cleanTitle, "YouTube Music", out var ytMusicTrack))
+        foreach (var site in MediaSites)
         {
-            var resolved = !string.IsNullOrEmpty(ytMusicTrack) ? ytMusicTrack : mediaTitle;
-            var details = string.IsNullOrEmpty(resolved)
-                ? "Browsing YouTube Music"
-                : settings.ShowVideoTitles ? resolved : "Listening to music";
-            return BrowserActivity(win.Pid, "YouTube Music", ActivityKind.Listening, details, "YouTube Music",
-                ConfigStore.Icon("youtube-music.png"), clientId, $"browser:ytmusic:{details}",
-                string.IsNullOrEmpty(resolved) ? null : mediaStart,
-                string.IsNullOrEmpty(resolved) ? null : mediaEnd);
-        }
+            if (!TryExtractSiteTitle(cleanTitle, site.Name, out var extracted))
+            {
+                continue;
+            }
 
-        if (TryExtractSiteTitle(cleanTitle, "YouTube", out var ytVideo))
-        {
-            var resolved = !string.IsNullOrEmpty(ytVideo) ? ytVideo : mediaTitle;
+            var resolved = !string.IsNullOrEmpty(extracted) ? extracted : mediaTitle;
             var details = string.IsNullOrEmpty(resolved)
-                ? "Browsing YouTube"
-                : settings.ShowVideoTitles ? resolved : "Watching a video";
-            return BrowserActivity(win.Pid, "YouTube", ActivityKind.Watching, details, "YouTube",
-                ConfigStore.YouTubeSquareIconUrl, clientId, $"browser:youtube:{details}",
-                string.IsNullOrEmpty(resolved) ? null : mediaStart,
-                string.IsNullOrEmpty(resolved) ? null : mediaEnd);
-        }
+                ? site.IdleDetails
+                : settings.ShowVideoTitles ? resolved : site.HiddenDetails;
 
-        if (TryExtractSiteTitle(cleanTitle, "Twitch", out var twitchTitle))
-        {
-            var resolved = !string.IsNullOrEmpty(twitchTitle) ? twitchTitle : mediaTitle;
-            var details = string.IsNullOrEmpty(resolved)
-                ? "Browsing Twitch"
-                : settings.ShowVideoTitles ? resolved : "Watching a stream";
-            return BrowserActivity(win.Pid, "Twitch", ActivityKind.Watching, details, "Twitch",
-                ConfigStore.Icon("twitch.png"), clientId, $"browser:twitch:{details}",
-                string.IsNullOrEmpty(resolved) ? null : mediaStart,
-                string.IsNullOrEmpty(resolved) ? null : mediaEnd);
-        }
-
-        if (TryExtractSiteTitle(cleanTitle, "Netflix", out var netflixTitle))
-        {
-            var resolved = !string.IsNullOrEmpty(netflixTitle) ? netflixTitle : mediaTitle;
-            var details = string.IsNullOrEmpty(resolved)
-                ? "Browsing Netflix"
-                : settings.ShowVideoTitles ? resolved : "Watching Netflix";
-            return BrowserActivity(win.Pid, "Netflix", ActivityKind.Watching, details, "Netflix",
-                ConfigStore.Icon("netflix.png"), clientId, $"browser:netflix:{details}",
-                string.IsNullOrEmpty(resolved) ? null : mediaStart,
-                string.IsNullOrEmpty(resolved) ? null : mediaEnd);
-        }
-
-        if (TryExtractSiteTitle(cleanTitle, "Prime Video", out var primeTitle))
-        {
-            var resolved = !string.IsNullOrEmpty(primeTitle) ? primeTitle : mediaTitle;
-            var details = string.IsNullOrEmpty(resolved)
-                ? "Browsing Prime Video"
-                : settings.ShowVideoTitles ? resolved : "Watching Prime Video";
-            return BrowserActivity(win.Pid, "Prime Video", ActivityKind.Watching, details, "Prime Video",
-                ConfigStore.Icon("prime-video.png"), clientId, $"browser:prime:{details}",
-                string.IsNullOrEmpty(resolved) ? null : mediaStart,
-                string.IsNullOrEmpty(resolved) ? null : mediaEnd);
-        }
-
-        if (TryExtractSiteTitle(cleanTitle, "Disney+", out var disneyTitle))
-        {
-            var resolved = !string.IsNullOrEmpty(disneyTitle) ? disneyTitle : mediaTitle;
-            var details = string.IsNullOrEmpty(resolved)
-                ? "Browsing Disney+"
-                : settings.ShowVideoTitles ? resolved : "Watching Disney+";
-            return BrowserActivity(win.Pid, "Disney+", ActivityKind.Watching, details, "Disney+",
-                ConfigStore.Icon("disney-plus.png"), clientId, $"browser:disney:{details}",
-                string.IsNullOrEmpty(resolved) ? null : mediaStart,
-                string.IsNullOrEmpty(resolved) ? null : mediaEnd);
-        }
-
-        if (TryExtractSiteTitle(cleanTitle, "Crunchyroll", out var crunchyTitle))
-        {
-            var resolved = !string.IsNullOrEmpty(crunchyTitle) ? crunchyTitle : mediaTitle;
-            var details = string.IsNullOrEmpty(resolved)
-                ? "Browsing Crunchyroll"
-                : settings.ShowVideoTitles ? resolved : "Watching anime";
-            return BrowserActivity(win.Pid, "Crunchyroll", ActivityKind.Watching, details, "Crunchyroll",
-                ConfigStore.Icon("crunchyroll.png"), clientId, $"browser:crunchyroll:{details}",
+            return BrowserActivity(
+                win.Pid,
+                site.Name,
+                site.Kind,
+                details,
+                site.Name,
+                site.IconUrl,
+                clientId,
+                $"browser:{site.SessionPrefix}:{details}",
                 string.IsNullOrEmpty(resolved) ? null : mediaStart,
                 string.IsNullOrEmpty(resolved) ? null : mediaEnd);
         }
@@ -249,18 +200,6 @@ public static partial class TitleParser
                 string.IsNullOrEmpty(resolved) ? null : mediaEnd);
         }
 
-        if (TryExtractSiteTitle(cleanTitle, "SoundCloud", out var scTitle))
-        {
-            var resolved = !string.IsNullOrEmpty(scTitle) ? scTitle : mediaTitle;
-            var details = string.IsNullOrEmpty(resolved)
-                ? "Browsing SoundCloud"
-                : settings.ShowVideoTitles ? resolved : "Listening on SoundCloud";
-            return BrowserActivity(win.Pid, "SoundCloud", ActivityKind.Listening, details, "SoundCloud",
-                ConfigStore.Icon("soundcloud.png"), clientId, $"browser:soundcloud:{details}",
-                string.IsNullOrEmpty(resolved) ? null : mediaStart,
-                string.IsNullOrEmpty(resolved) ? null : mediaEnd);
-        }
-
         if (cleanTitle.EndsWith(" - Google Search", StringComparison.OrdinalIgnoreCase) ||
             cleanTitle.EndsWith(" - Search", StringComparison.OrdinalIgnoreCase) ||
             cleanTitle.EndsWith(" at DuckDuckGo", StringComparison.OrdinalIgnoreCase) ||
@@ -273,7 +212,7 @@ public static partial class TitleParser
                 browserIcon, clientId, $"browser:{browserName}:search");
         }
 
-        if (TryStripSiteSuffix(cleanTitle, "GitHub", out var ghTitle) ||
+        if (TryExtractSiteTitle(cleanTitle, "GitHub", out var ghTitle, matchPrefix: false) ||
             cleanTitle.StartsWith("GitHub", StringComparison.OrdinalIgnoreCase))
         {
             var details = settings.ShowPageTitles && !string.IsNullOrEmpty(ghTitle)
@@ -337,26 +276,22 @@ public static partial class TitleParser
                 var afterApp = string.Join(" - ", parts.Skip(appIdx + 1));
                 if (appIdx == 1 && LooksLikeFileName(parts[0]) && !LooksLikeFileName(afterApp))
                 {
-                    // Format: "<file> - <App> - <folder>"
                     file = parts[0];
                     folder = StripWorkspaceQualifier(afterApp);
                 }
                 else if (appIdx >= 2 && LooksLikeFileName(parts[0]) && !LooksLikeFileName(afterApp))
                 {
-                    // Format: "<file> - <folder> - <App> - <profile>"
                     file = parts[0];
                     folder = StripWorkspaceQualifier(parts[appIdx - 1]);
                 }
                 else
                 {
-                    // Format: "<folder> - <App> - <file or chat>" (e.g. Antigravity)
                     folder = StripWorkspaceQualifier(parts[appIdx - 1]);
                     file = afterApp;
                 }
             }
             else if (appIdx == 0)
             {
-                // Format: "<App> - <folder or file> [- <file>]"
                 if (parts.Count == 2)
                 {
                     if (LooksLikeFileName(parts[1]))
@@ -381,7 +316,6 @@ public static partial class TitleParser
                     parts.RemoveAt(appIdx);
                 }
 
-                // Format: "[<file> - ]<folder>" or "<folder> - <file>"
                 if (parts.Count == 2 && !LooksLikeFileName(parts[0]) && LooksLikeFileName(parts[1]))
                 {
                     folder = StripWorkspaceQualifier(parts[0]);
@@ -467,20 +401,7 @@ public static partial class TitleParser
             statusDisplayType = 0;
         }
 
-        return new DetectedActivity(
-            RuleId: rule.Id,
-            AppName: rule.Name,
-            Kind: rule.ActivityType,
-            Details: details,
-            State: state,
-            LargeImage: rule.ImageUrl,
-            LargeText: rule.Name,
-            SmallImage: rule.SmallImageUrl,
-            SmallText: string.Empty,
-            ClientId: clientId,
-            SourcePid: pid,
-            SessionKey: $"{rule.Id}:{folder}",
-            StatusDisplayType: statusDisplayType);
+        return CreateRuleActivity(rule, pid, details, state, clientId, $"{rule.Id}:{folder}", statusDisplayType);
     }
 
     private static DetectedActivity ParseBlender(AppRule rule, int pid, string title, string clientId)
@@ -511,20 +432,9 @@ public static partial class TitleParser
         var details = hasCustomClientId ? sceneText : "Blender";
         var state = hasCustomClientId ? "Blender" : sceneText;
 
-        return new DetectedActivity(
-            RuleId: rule.Id,
-            AppName: rule.Name,
-            Kind: rule.ActivityType,
-            Details: details,
-            State: state,
-            LargeImage: rule.ImageUrl,
-            LargeText: rule.Name,
-            SmallImage: rule.SmallImageUrl,
-            SmallText: string.Empty,
-            ClientId: clientId,
-            SourcePid: pid,
-            SessionKey: rule.ShowFileName ? $"{rule.Id}:{file}" : rule.Id,
-            StatusDisplayType: hasCustomClientId ? 0 : 2);
+        return CreateRuleActivity(rule, pid, details, state, clientId,
+            rule.ShowFileName ? $"{rule.Id}:{file}" : rule.Id,
+            hasCustomClientId ? 0 : 2);
     }
 
     private static DetectedActivity ParseFigma(AppRule rule, int pid, string title, string clientId)
@@ -543,20 +453,9 @@ public static partial class TitleParser
         var details = hasCustomClientId ? fileText : "Figma";
         var state = hasCustomClientId ? "Figma" : fileText;
 
-        return new DetectedActivity(
-            RuleId: rule.Id,
-            AppName: rule.Name,
-            Kind: rule.ActivityType,
-            Details: details,
-            State: state,
-            LargeImage: rule.ImageUrl,
-            LargeText: rule.Name,
-            SmallImage: rule.SmallImageUrl,
-            SmallText: string.Empty,
-            ClientId: clientId,
-            SourcePid: pid,
-            SessionKey: !rule.ShowFileName ? rule.Id : $"{rule.Id}:{(isBrowsing ? "home" : clean)}",
-            StatusDisplayType: hasCustomClientId ? 0 : 2);
+        return CreateRuleActivity(rule, pid, details, state, clientId,
+            !rule.ShowFileName ? rule.Id : $"{rule.Id}:{(isBrowsing ? "home" : clean)}",
+            hasCustomClientId ? 0 : 2);
     }
 
     private static DetectedActivity ParseClaudeDesktop(AppRule rule, int pid, string title, string clientId)
@@ -571,20 +470,7 @@ public static partial class TitleParser
         var details = hasCustomClientId ? (isHome ? "In Claude" : clean) : "Claude";
         var state = hasCustomClientId ? "Claude" : (isHome ? "Active" : clean);
 
-        return new DetectedActivity(
-            RuleId: rule.Id,
-            AppName: rule.Name,
-            Kind: rule.ActivityType,
-            Details: details,
-            State: state,
-            LargeImage: rule.ImageUrl,
-            LargeText: rule.Name,
-            SmallImage: rule.SmallImageUrl,
-            SmallText: string.Empty,
-            ClientId: clientId,
-            SourcePid: pid,
-            SessionKey: $"{rule.Id}:claude",
-            StatusDisplayType: hasCustomClientId ? 0 : 2);
+        return CreateRuleActivity(rule, pid, details, state, clientId, $"{rule.Id}:claude", hasCustomClientId ? 0 : 2);
     }
 
     private static DetectedActivity ParseCodexDesktop(AppRule rule, int pid, string title, string clientId)
@@ -598,27 +484,16 @@ public static partial class TitleParser
         var details = hasCustomClientId ? (isHome ? "In Codex" : $"In {clean}") : "Codex";
         var state = hasCustomClientId ? "Codex" : (isHome ? "Active" : $"In {clean}");
 
-        return new DetectedActivity(
-            RuleId: rule.Id,
-            AppName: rule.Name,
-            Kind: rule.ActivityType,
-            Details: details,
-            State: state,
-            LargeImage: rule.ImageUrl,
-            LargeText: rule.Name,
-            SmallImage: rule.SmallImageUrl,
-            SmallText: string.Empty,
-            ClientId: clientId,
-            SourcePid: pid,
-            SessionKey: !rule.ShowFileName ? rule.Id : $"{rule.Id}:{clean}",
-            StatusDisplayType: hasCustomClientId ? 0 : 2);
+        return CreateRuleActivity(rule, pid, details, state, clientId,
+            !rule.ShowFileName ? rule.Id : $"{rule.Id}:{clean}",
+            hasCustomClientId ? 0 : 2);
     }
 
     private static DetectedActivity ParseVisualStudio(AppRule rule, int pid, string title, string clientId)
     {
         var hasCustomClientId = !string.IsNullOrWhiteSpace(rule.ClientId);
         var clean = title;
-        foreach (var tag in new[] { " (Administrator)", " (Running)", " (Debugging)" })
+        foreach (var tag in VisualStudioTags)
         {
             clean = clean.Replace(tag, string.Empty, StringComparison.OrdinalIgnoreCase);
         }
@@ -632,20 +507,9 @@ public static partial class TitleParser
             : "Visual Studio";
         var state = hasCustomClientId ? "Visual Studio" : solutionText;
 
-        return new DetectedActivity(
-            RuleId: rule.Id,
-            AppName: rule.Name,
-            Kind: rule.ActivityType,
-            Details: details,
-            State: state,
-            LargeImage: rule.ImageUrl,
-            LargeText: rule.Name,
-            SmallImage: rule.SmallImageUrl,
-            SmallText: string.Empty,
-            ClientId: clientId,
-            SourcePid: pid,
-            SessionKey: !rule.ShowFileName ? rule.Id : $"{rule.Id}:{clean}",
-            StatusDisplayType: hasCustomClientId ? 0 : 2);
+        return CreateRuleActivity(rule, pid, details, state, clientId,
+            !rule.ShowFileName ? rule.Id : $"{rule.Id}:{clean}",
+            hasCustomClientId ? 0 : 2);
     }
 
     private static DetectedActivity ParseJetBrains(AppRule rule, int pid, string title, string clientId)
@@ -692,20 +556,7 @@ public static partial class TitleParser
             state = rule.ShowFileName && !string.IsNullOrEmpty(file) ? $"Editing {file}" : rule.Name;
         }
 
-        return new DetectedActivity(
-            RuleId: rule.Id,
-            AppName: rule.Name,
-            Kind: rule.ActivityType,
-            Details: details,
-            State: state,
-            LargeImage: rule.ImageUrl,
-            LargeText: rule.Name,
-            SmallImage: rule.SmallImageUrl,
-            SmallText: string.Empty,
-            ClientId: clientId,
-            SourcePid: pid,
-            SessionKey: $"{rule.Id}:{project}",
-            StatusDisplayType: hasCustomClientId ? 0 : 2);
+        return CreateRuleActivity(rule, pid, details, state, clientId, $"{rule.Id}:{project}", hasCustomClientId ? 0 : 2);
     }
 
     private static DetectedActivity ParseGenericOrTemplate(AppRule rule, int pid, string title, string clientId)
@@ -747,7 +598,18 @@ public static partial class TitleParser
                 : rule.Name;
         }
 
-        return new DetectedActivity(
+        return CreateRuleActivity(rule, pid, details, state, clientId, rule.Id, hasCustomClientId ? 0 : 2);
+    }
+
+    private static DetectedActivity CreateRuleActivity(
+        AppRule rule,
+        int pid,
+        string details,
+        string state,
+        string clientId,
+        string sessionKey,
+        int statusDisplayType) =>
+        new(
             RuleId: rule.Id,
             AppName: rule.Name,
             Kind: rule.ActivityType,
@@ -759,9 +621,8 @@ public static partial class TitleParser
             SmallText: string.Empty,
             ClientId: clientId,
             SourcePid: pid,
-            SessionKey: rule.Id,
-            StatusDisplayType: hasCustomClientId ? 0 : 2);
-    }
+            SessionKey: sessionKey,
+            StatusDisplayType: statusDisplayType);
 
     private static DetectedActivity BrowserActivity(
         int pid,
@@ -857,7 +718,7 @@ public static partial class TitleParser
         _ => ConfigStore.Icon("google-chrome.png")
     };
 
-    private static bool TryExtractSiteTitle(string title, string siteName, out string content)
+    private static bool TryExtractSiteTitle(string title, string siteName, out string content, bool matchPrefix = true)
     {
         content = string.Empty;
         if (string.IsNullOrWhiteSpace(title))
@@ -870,7 +731,7 @@ public static partial class TitleParser
             return true;
         }
 
-        foreach (var sep in new[] { " - ", " — ", " – ", " | ", " · " })
+        foreach (var sep in SiteSeparators)
         {
             var suffix = sep + siteName;
             if (title.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
@@ -879,37 +740,14 @@ public static partial class TitleParser
                 return true;
             }
 
-            var prefix = siteName + sep;
-            if (title.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            if (matchPrefix)
             {
-                content = title[prefix.Length..].Trim();
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool TryStripSiteSuffix(string title, string siteName, out string content)
-    {
-        content = string.Empty;
-        if (string.IsNullOrWhiteSpace(title))
-        {
-            return false;
-        }
-
-        if (title.Equals(siteName, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        foreach (var sep in new[] { " - ", " — ", " – ", " | ", " · " })
-        {
-            var suffix = sep + siteName;
-            if (title.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-            {
-                content = title[..^suffix.Length].Trim();
-                return true;
+                var prefix = siteName + sep;
+                if (title.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    content = title[prefix.Length..].Trim();
+                    return true;
+                }
             }
         }
 
@@ -929,7 +767,7 @@ public static partial class TitleParser
             return string.Empty;
         }
 
-        foreach (var sep in new[] { " - ", " — ", " – " })
+        foreach (var sep in DashSeparators)
         {
             var suffix = sep + token;
             if (trimmed.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))

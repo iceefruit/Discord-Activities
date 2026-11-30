@@ -1,9 +1,6 @@
 using System.Collections.ObjectModel;
-using System.IO;
-using System.Net.Http;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using Presence.Core;
 
 namespace Presence.UI;
@@ -13,8 +10,6 @@ public sealed record PresetLogoOption(string Label, string Url);
 
 public sealed class EditAppViewModel : ObservableObject
 {
-    private static readonly HttpClient ImageHttp = new() { Timeout = TimeSpan.FromSeconds(5) };
-
     private readonly AppRule _workingRule;
     private CancellationTokenSource? _previewCts;
 
@@ -290,13 +285,7 @@ public sealed class EditAppViewModel : ObservableObject
     {
         get
         {
-            var verb = ActivityType switch
-            {
-                ActivityKind.Watching => "Watching",
-                ActivityKind.Listening => "Listening to",
-                ActivityKind.Competing => "Competing in",
-                _ => "Playing"
-            };
+            var verb = UiHelpers.ActivityVerb(ActivityType);
             var displayName = string.IsNullOrWhiteSpace(Name) ? "App" : Name.Trim();
             return $"{verb} {displayName}";
         }
@@ -465,28 +454,11 @@ public sealed class EditAppViewModel : ObservableObject
             return;
         }
 
-        try
+        var bmp = await UiHelpers.TryLoadImageAsync(uri, ct);
+        if (bmp is not null && !ct.IsCancellationRequested)
         {
-            var bytes = await ImageHttp.GetByteArrayAsync(uri, ct);
-            if (ct.IsCancellationRequested)
-            {
-                return;
-            }
-
-            using var ms = new MemoryStream(bytes);
-            var bmp = new BitmapImage();
-            bmp.BeginInit();
-            bmp.CacheOption = BitmapCacheOption.OnLoad;
-            bmp.StreamSource = ms;
-            bmp.EndInit();
-            bmp.Freeze();
-
             LogoPreview = bmp;
             PreviewFallback = string.Empty;
-        }
-        catch
-        {
-            // Keep clean fallback letter if image fails to load.
         }
     }
 

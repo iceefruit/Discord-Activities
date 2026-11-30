@@ -36,7 +36,6 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- Titlebar -->
             <Border Grid.Row="0"
                     BorderBrush="{DynamicResource BorderSubtle}"
                     BorderThickness="0,0,0,1"
@@ -64,12 +63,10 @@
                 </Grid>
             </Border>
 
-            <!-- Form Content -->
             <ScrollViewer Grid.Row="1"
                           VerticalScrollBarVisibility="Auto"
                           Padding="18,16">
                 <StackPanel>
-                    <!-- Live Rule Preview Strip -->
                     <Border Background="{DynamicResource BgSurface}"
                             BorderBrush="{DynamicResource BorderDefault}"
                             BorderThickness="1"
@@ -126,7 +123,6 @@
                         </Grid>
                     </Border>
 
-                    <!-- Pick Running App -->
                     <TextBlock Text="Pick from running apps (optional)"
                                FontSize="11.5"
                                Foreground="{DynamicResource TextSecondary}"
@@ -146,7 +142,6 @@
                                 Command="{Binding RefreshRunningAppsCommand}" />
                     </Grid>
 
-                    <!-- Display Name -->
                     <TextBlock Text="Display Name"
                                FontSize="11.5"
                                Foreground="{DynamicResource TextSecondary}"
@@ -155,7 +150,6 @@
                              ui:TextBoxAssist.Placeholder="e.g. Blender"
                              Margin="0,0,0,12" />
 
-                    <!-- Process Names -->
                     <TextBlock Text="Process Name(s) (comma-separated, without .exe)"
                                FontSize="11.5"
                                Foreground="{DynamicResource TextSecondary}"
@@ -165,7 +159,6 @@
                              ui:TextBoxAssist.Placeholder="e.g. blender"
                              Margin="0,0,0,14" />
 
-                    <!-- Segmented Category & Activity Type -->
                     <Grid Margin="0,0,0,14">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -248,7 +241,6 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- Conditional CLI Keywords -->
                     <StackPanel Margin="0,0,0,12"
                                 Visibility="{Binding IsCliCategory, Converter={StaticResource BoolToVis}}">
                         <TextBlock Text="CLI Command Keywords (comma-separated)"
@@ -260,7 +252,6 @@
                                  ui:TextBoxAssist.Placeholder="e.g. claude, nvim" />
                     </StackPanel>
 
-                    <!-- Title Parser + Show Filename -->
                     <Grid Margin="0,0,0,14">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -285,7 +276,6 @@
                                   Margin="0,0,0,6" />
                     </Grid>
 
-                    <!-- Templates -->
                     <TextBlock Text="Details Template (optional)"
                                FontSize="11.5"
                                Foreground="{DynamicResource TextSecondary}"
@@ -308,7 +298,6 @@
                                Foreground="{DynamicResource TextMuted}"
                                Margin="0,0,0,14" />
 
-                    <!-- Logo Preset + URL -->
                     <TextBlock Text="Logo URL (HTTPS PNG/JPG/WebP or Discord asset key)"
                                FontSize="11.5"
                                Foreground="{DynamicResource TextSecondary}"
@@ -322,7 +311,6 @@
                              ui:TextBoxAssist.Placeholder="https://..."
                              Margin="0,0,0,14" />
 
-                    <!-- Custom Client ID -->
                     <TextBlock Text="Custom Discord Client ID (optional, overrides default)"
                                FontSize="11.5"
                                Foreground="{DynamicResource TextSecondary}"
@@ -336,7 +324,6 @@
                                Foreground="{DynamicResource TextMuted}"
                                TextWrapping="Wrap" />
 
-                    <!-- Inline Validation Bar -->
                     <Border Margin="0,12,0,0"
                             Background="{DynamicResource BgElevated}"
                             BorderBrush="{DynamicResource BorderDefault}"
@@ -359,7 +346,6 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- Footer -->
             <Border Grid.Row="2"
                     Background="{DynamicResource BgSurface}"
                     BorderBrush="{DynamicResource BorderSubtle}"

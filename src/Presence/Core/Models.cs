@@ -43,8 +43,8 @@ public class AppRule
     public string Name { get; set; } = string.Empty;
     public AppCategory Category { get; set; } = AppCategory.Custom;
     public bool Enabled { get; set; } = true;
-    public List<string> ProcessNames { get; set; } = new();
-    public List<string> CommandKeywords { get; set; } = new();
+    public List<string> ProcessNames { get; set; } = [];
+    public List<string> CommandKeywords { get; set; } = [];
     public ParserMode Parser { get; set; } = ParserMode.Generic;
     public ActivityKind ActivityType { get; set; } = ActivityKind.Playing;
     public string DetailsTemplate { get; set; } = string.Empty;
@@ -75,9 +75,9 @@ public class AppRule
 
 public class BrowserSettings
 {
-    public bool Enabled { get; set; } = false;
+    public bool Enabled { get; set; }
     public bool ShowVideoTitles { get; set; } = true;
-    public bool ShowPageTitles { get; set; } = false;
+    public bool ShowPageTitles { get; set; }
     public string ClientId { get; set; } = string.Empty;
 }
 
@@ -86,13 +86,13 @@ public class AppConfig
     public int ConfigVersion { get; set; } = 1;
     public string DefaultClientId { get; set; } = string.Empty;
     public int PollIntervalMs { get; set; } = 2000;
-    public bool StartWithWindows { get; set; } = false;
+    public bool StartWithWindows { get; set; }
     public bool MinimizeToTray { get; set; } = true;
     public bool KeepLastWhenIdleOrDiscord { get; set; } = true;
     public bool DarkTheme { get; set; } = true;
     public double WindowOpacity { get; set; } = 1.0;
     public BrowserSettings Browser { get; set; } = new();
-    public List<AppRule> Apps { get; set; } = new();
+    public List<AppRule> Apps { get; set; } = [];
 }
 
 public record DetectedActivity(

@@ -2,21 +2,17 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:ui="clr-namespace:Presence.UI">
 
-    <!-- Typography -->
     <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI</FontFamily>
     <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas, Courier New</FontFamily>
 
-    <!-- Converters -->
     <ui:BoolToVisibilityConverter x:Key="BoolToVis" />
     <ui:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVis" />
     <ui:EqualsToBoolConverter x:Key="EqualsToBool" />
 
-    <!-- Global Window Typography Defaults -->
     <Style TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
     </Style>
 
-    <!-- Primary Monochrome Button -->
     <Style x:Key="PrimaryButton" TargetType="Button">
         <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
         <Setter Property="Background" Value="{DynamicResource AccentPrimary}" />
@@ -62,7 +58,6 @@
         </Setter>
     </Style>
 
-    <!-- Secondary Outlined Button -->
     <Style x:Key="SecondaryButton" TargetType="Button">
         <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
         <Setter Property="Background" Value="{DynamicResource BgSurface}" />
@@ -112,7 +107,6 @@
         </Setter>
     </Style>
 
-    <!-- Ghost Minimal Button -->
     <Style x:Key="GhostButton" TargetType="Button">
         <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
         <Setter Property="Background" Value="Transparent" />
@@ -149,7 +143,6 @@
         </Setter>
     </Style>
 
-    <!-- Titlebar Caption Icon Button -->
     <Style x:Key="CaptionButton" TargetType="Button">
         <Setter Property="Width" Value="32" />
         <Setter Property="Height" Value="28" />
@@ -181,7 +174,6 @@
         </Setter>
     </Style>
 
-    <!-- Segmented Navigation / Filter Pill RadioButton -->
     <Style x:Key="SegmentRadioButton" TargetType="RadioButton">
         <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
         <Setter Property="Background" Value="Transparent" />
@@ -218,7 +210,6 @@
         </Setter>
     </Style>
 
-    <!-- Animated Monochrome Toggle Switch -->
     <Style x:Key="MinimalSwitch" TargetType="CheckBox">
         <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
         <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
@@ -296,7 +287,6 @@
         </Setter>
     </Style>
 
-    <!-- Minimalist Precision Slider -->
     <Style x:Key="MinimalSlider" TargetType="Slider">
         <Setter Property="IsMoveToPointEnabled" Value="True" />
         <Setter Property="Height" Value="22" />
@@ -379,7 +369,6 @@
         </Setter>
     </Style>
 
-    <!-- Implicit Minimalist TextBox with Dynamic Placeholder -->
     <Style TargetType="TextBox">
         <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
         <Setter Property="Background" Value="{DynamicResource BgCanvas}" />
@@ -429,7 +418,6 @@
         </Setter>
     </Style>
 
-    <!-- Implicit Minimalist ComboBox -->
     <Style TargetType="ComboBox">
         <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
         <Setter Property="Background" Value="{DynamicResource BgCanvas}" />
@@ -541,7 +529,6 @@
         </Setter>
     </Style>
 
-    <!-- Ultra-Thin Monochrome ScrollBar -->
     <Style x:Key="ThinScrollThumb" TargetType="Thumb">
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="OverridesDefaultStyle" Value="True" />

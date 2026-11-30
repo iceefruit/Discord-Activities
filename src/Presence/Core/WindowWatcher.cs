@@ -66,24 +66,7 @@ public static class WindowWatcher
     public static ForegroundWindowInfo? GetForegroundWindowInfo()
     {
         var hwnd = GetForegroundWindow();
-        if (hwnd == 0)
-        {
-            return null;
-        }
-
-        _ = GetWindowThreadProcessId(hwnd, out var pid);
-        if (pid == 0)
-        {
-            return null;
-        }
-
-        var exePath = GetExecutablePath(pid);
-        var processName = string.IsNullOrEmpty(exePath)
-            ? GetFallbackProcessName((int)pid)
-            : Path.GetFileNameWithoutExtension(exePath);
-
-        var title = GetWindowTitle(hwnd);
-        return new ForegroundWindowInfo(hwnd, (int)pid, processName, exePath, title);
+        return hwnd == 0 ? null : TryReadWindowInfo(hwnd, requireTitleAndProcess: false);
     }
 
     public static List<ForegroundWindowInfo> GetVisibleTopLevelWindows()
@@ -103,29 +86,12 @@ public static class WindowWatcher
                 return true;
             }
 
-            var title = GetWindowTitle(hwnd);
-            if (string.IsNullOrWhiteSpace(title))
+            var info = TryReadWindowInfo(hwnd, requireTitleAndProcess: true);
+            if (info is not null)
             {
-                return true;
+                windows.Add(info);
             }
 
-            _ = GetWindowThreadProcessId(hwnd, out var pid);
-            if (pid == 0)
-            {
-                return true;
-            }
-
-            var exePath = GetExecutablePath(pid);
-            var procName = string.IsNullOrEmpty(exePath)
-                ? GetFallbackProcessName((int)pid)
-                : Path.GetFileNameWithoutExtension(exePath);
-
-            if (string.IsNullOrWhiteSpace(procName))
-            {
-                return true;
-            }
-
-            windows.Add(new ForegroundWindowInfo(hwnd, (int)pid, procName, exePath, title));
             return true;
         }, 0);
 
@@ -143,31 +109,15 @@ public static class WindowWatcher
                 return true;
             }
 
-            var title = GetWindowTitle(hwnd);
-            if (string.IsNullOrWhiteSpace(title))
+            var info = TryReadWindowInfo(hwnd, requireTitleAndProcess: true);
+            if (info is null || ExcludedShellProcesses.Contains(info.ProcessName))
             {
                 return true;
             }
 
-            _ = GetWindowThreadProcessId(hwnd, out var pid);
-            if (pid == 0)
+            if (!byProcess.ContainsKey(info.ProcessName))
             {
-                return true;
-            }
-
-            var exePath = GetExecutablePath(pid);
-            var procName = string.IsNullOrEmpty(exePath)
-                ? GetFallbackProcessName((int)pid)
-                : Path.GetFileNameWithoutExtension(exePath);
-
-            if (string.IsNullOrWhiteSpace(procName) || ExcludedShellProcesses.Contains(procName))
-            {
-                return true;
-            }
-
-            if (!byProcess.ContainsKey(procName))
-            {
-                byProcess[procName] = new RunningAppItem(procName, title);
+                byProcess[info.ProcessName] = new RunningAppItem(info.ProcessName, info.Title);
             }
 
             return true;
@@ -176,6 +126,33 @@ public static class WindowWatcher
         return byProcess.Values
             .OrderBy(item => item.ProcessName, StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
+
+    private static ForegroundWindowInfo? TryReadWindowInfo(nint hwnd, bool requireTitleAndProcess)
+    {
+        var title = GetWindowTitle(hwnd);
+        if (requireTitleAndProcess && string.IsNullOrWhiteSpace(title))
+        {
+            return null;
+        }
+
+        _ = GetWindowThreadProcessId(hwnd, out var pid);
+        if (pid == 0)
+        {
+            return null;
+        }
+
+        var exePath = GetExecutablePath(pid);
+        var processName = string.IsNullOrEmpty(exePath)
+            ? GetFallbackProcessName((int)pid)
+            : Path.GetFileNameWithoutExtension(exePath);
+
+        if (requireTitleAndProcess && string.IsNullOrWhiteSpace(processName))
+        {
+            return null;
+        }
+
+        return new ForegroundWindowInfo(hwnd, (int)pid, processName, exePath, title);
     }
 
     private static nint GetWindowExStyle(nint hwnd) =>
@@ -302,7 +279,6 @@ public sealed class ForegroundFocusTracker : IDisposable
         }
         catch
         {
-            // Never let a focus tracking callback disrupt the UI message loop.
         }
     }
 
