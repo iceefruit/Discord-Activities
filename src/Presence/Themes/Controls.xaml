@@ -8,6 +8,7 @@
     <ui:BoolToVisibilityConverter x:Key="BoolToVis" />
     <ui:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVis" />
     <ui:EqualsToBoolConverter x:Key="EqualsToBool" />
+    <ui:AnyTrueConverter x:Key="AnyTrue" />
 
     <Style TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
@@ -391,6 +392,7 @@
                             SnapsToDevicePixels="True">
                         <Grid>
                             <ScrollViewer x:Name="PART_ContentHost"
+                                          ui:SmoothScrollBehavior.IsEnabled="False"
                                           Margin="{TemplateBinding Padding}"
                                           VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
                             <TextBlock x:Name="PlaceholderText"
@@ -529,21 +531,227 @@
         </Setter>
     </Style>
 
-    <Style x:Key="ThinScrollThumb" TargetType="Thumb">
-        <Setter Property="SnapsToDevicePixels" Value="True" />
+    <Style TargetType="ScrollViewer">
+        <Setter Property="ui:SmoothScrollBehavior.IsEnabled" Value="True" />
+    </Style>
+
+    <Style x:Key="ThinVerticalScrollThumb" TargetType="Thumb">
+        <Setter Property="SnapsToDevicePixels" Value="False" />
+        <Setter Property="UseLayoutRounding" Value="False" />
         <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="MinHeight" Value="28" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Thumb">
-                    <Border x:Name="ThumbRect"
-                            CornerRadius="3"
-                            Background="{DynamicResource ScrollThumb}" />
+                    <Grid Background="Transparent">
+                        <Border x:Name="ThumbRect"
+                                Width="4"
+                                HorizontalAlignment="Center"
+                                CornerRadius="3"
+                                Opacity="0.52"
+                                Background="{DynamicResource ScrollThumbHover}">
+                            <Border x:Name="DragHighlight"
+                                    CornerRadius="3"
+                                    Background="{DynamicResource AccentPrimary}"
+                                    Opacity="0"
+                                    IsHitTestVisible="False" />
+                        </Border>
+                    </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="ThumbRect" Property="Background" Value="{DynamicResource ScrollThumbHover}" />
-                        </Trigger>
+                        <DataTrigger Value="True">
+                            <DataTrigger.Binding>
+                                <MultiBinding Converter="{StaticResource AnyTrue}">
+                                    <Binding Path="IsMouseOver" RelativeSource="{RelativeSource AncestorType=ScrollBar}" />
+                                    <Binding Path="IsDragging" RelativeSource="{RelativeSource Self}" />
+                                </MultiBinding>
+                            </DataTrigger.Binding>
+                            <DataTrigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbRect"
+                                                         Storyboard.TargetProperty="Width"
+                                                         To="6.5"
+                                                         Duration="0:0:0.14">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbRect"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         To="0.90"
+                                                         Duration="0:0:0.14">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </DataTrigger.EnterActions>
+                            <DataTrigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbRect"
+                                                         Storyboard.TargetProperty="Width"
+                                                         To="4"
+                                                         Duration="0:0:0.18">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbRect"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         To="0.52"
+                                                         Duration="0:0:0.18">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </DataTrigger.ExitActions>
+                        </DataTrigger>
                         <Trigger Property="IsDragging" Value="True">
-                            <Setter TargetName="ThumbRect" Property="Background" Value="{DynamicResource ScrollThumbHover}" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="DragHighlight"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         To="0.22"
+                                                         Duration="0:0:0.10">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="DragHighlight"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         To="0"
+                                                         Duration="0:0:0.14">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="ThinHorizontalScrollThumb" TargetType="Thumb">
+        <Setter Property="SnapsToDevicePixels" Value="False" />
+        <Setter Property="UseLayoutRounding" Value="False" />
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="MinWidth" Value="28" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Thumb">
+                    <Grid Background="Transparent">
+                        <Border x:Name="ThumbRect"
+                                Height="4"
+                                VerticalAlignment="Center"
+                                CornerRadius="3"
+                                Opacity="0.52"
+                                Background="{DynamicResource ScrollThumbHover}">
+                            <Border x:Name="DragHighlight"
+                                    CornerRadius="3"
+                                    Background="{DynamicResource AccentPrimary}"
+                                    Opacity="0"
+                                    IsHitTestVisible="False" />
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <DataTrigger Value="True">
+                            <DataTrigger.Binding>
+                                <MultiBinding Converter="{StaticResource AnyTrue}">
+                                    <Binding Path="IsMouseOver" RelativeSource="{RelativeSource AncestorType=ScrollBar}" />
+                                    <Binding Path="IsDragging" RelativeSource="{RelativeSource Self}" />
+                                </MultiBinding>
+                            </DataTrigger.Binding>
+                            <DataTrigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbRect"
+                                                         Storyboard.TargetProperty="Height"
+                                                         To="6.5"
+                                                         Duration="0:0:0.14">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbRect"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         To="0.90"
+                                                         Duration="0:0:0.14">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </DataTrigger.EnterActions>
+                            <DataTrigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbRect"
+                                                         Storyboard.TargetProperty="Height"
+                                                         To="4"
+                                                         Duration="0:0:0.18">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbRect"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         To="0.52"
+                                                         Duration="0:0:0.18">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </DataTrigger.ExitActions>
+                        </DataTrigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="DragHighlight"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         To="0.22"
+                                                         Duration="0:0:0.10">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="DragHighlight"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         To="0"
+                                                         Duration="0:0:0.14">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -554,8 +762,11 @@
     <Style TargetType="ScrollBar">
         <Setter Property="Stylus.IsFlicksEnabled" Value="False" />
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="Width" Value="6" />
-        <Setter Property="MinWidth" Value="6" />
+        <Setter Property="SnapsToDevicePixels" Value="False" />
+        <Setter Property="UseLayoutRounding" Value="False" />
+        <Setter Property="Width" Value="12" />
+        <Setter Property="MinWidth" Value="12" />
+        <Setter Property="Margin" Value="0,5,2,5" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ScrollBar">
@@ -564,7 +775,7 @@
                             <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False" />
                         </Track.DecreaseRepeatButton>
                         <Track.Thumb>
-                            <Thumb Style="{StaticResource ThinScrollThumb}" />
+                            <Thumb Style="{StaticResource ThinVerticalScrollThumb}" />
                         </Track.Thumb>
                         <Track.IncreaseRepeatButton>
                             <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False" />
@@ -577,8 +788,9 @@
             <Trigger Property="Orientation" Value="Horizontal">
                 <Setter Property="Width" Value="Auto" />
                 <Setter Property="MinWidth" Value="0" />
-                <Setter Property="Height" Value="6" />
-                <Setter Property="MinHeight" Value="6" />
+                <Setter Property="Height" Value="12" />
+                <Setter Property="MinHeight" Value="12" />
+                <Setter Property="Margin" Value="5,0,5,2" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="ScrollBar">
@@ -587,7 +799,7 @@
                                     <RepeatButton Command="ScrollBar.PageLeftCommand" Opacity="0" Focusable="False" />
                                 </Track.DecreaseRepeatButton>
                                 <Track.Thumb>
-                                    <Thumb Style="{StaticResource ThinScrollThumb}" />
+                                    <Thumb Style="{StaticResource ThinHorizontalScrollThumb}" />
                                 </Track.Thumb>
                                 <Track.IncreaseRepeatButton>
                                     <RepeatButton Command="ScrollBar.PageRightCommand" Opacity="0" Focusable="False" />

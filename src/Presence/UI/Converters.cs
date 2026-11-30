@@ -95,3 +95,27 @@ public sealed class EqualsToBoolConverter : IValueConverter
         return Binding.DoNothing;
     }
 }
+
+public sealed class AnyTrueConverter : IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (values is null)
+        {
+            return false;
+        }
+
+        foreach (var value in values)
+        {
+            if (value is bool b && b)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
