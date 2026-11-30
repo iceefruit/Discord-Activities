@@ -103,6 +103,7 @@ public static partial class TitleParser
             ParserMode.CodexDesktop => ParseCodexDesktop(rule, win.Pid, title, clientId),
             ParserMode.VisualStudio => ParseVisualStudio(rule, win.Pid, title, clientId),
             ParserMode.JetBrains => ParseJetBrains(rule, win.Pid, title, clientId),
+            ParserMode.Spotify => ParseSpotify(rule, win.Pid, title, clientId),
             ParserMode.CliCwd => BuildCliActivity(rule, win.Pid, string.Empty, defaultClientId),
             _ => ParseGenericOrTemplate(rule, win.Pid, title, clientId)
         };
@@ -143,6 +144,73 @@ public static partial class TitleParser
         }
 
         return CreateRuleActivity(rule, pid, details, state, clientId, $"{rule.Id}:{folderName}", statusDisplayType);
+    }
+
+    public static DetectedActivity BuildSteamGameActivity(
+        SteamGameEntry game,
+        SteamSettings settings,
+        int libraryTotalCount,
+        string defaultClientId,
+        int sourcePid)
+    {
+        var clientId = ResolveClientId(settings.ClientId, defaultClientId);
+        var hasCustomClientId = !string.IsNullOrWhiteSpace(settings.ClientId);
+
+        var largeImage = settings.ShowGameArtwork && !string.IsNullOrWhiteSpace(game.HeaderImageUrl)
+            ? game.HeaderImageUrl
+            : ConfigStore.SteamIconUrl;
+        var smallImage = settings.ShowGameArtwork ? ConfigStore.SteamIconUrl : string.Empty;
+        var smallText = settings.ShowGameArtwork ? "Steam" : string.Empty;
+
+        var details = hasCustomClientId ? $"Playing {game.Name}" : game.Name;
+        var state = settings.ShowLibraryCount && libraryTotalCount > 0
+            ? $"On Steam · {libraryTotalCount:N0} games"
+            : "Playing on Steam";
+
+        return new DetectedActivity(
+            RuleId: $"steam:{game.AppId}",
+            AppName: game.Name,
+            Kind: ActivityKind.Playing,
+            Details: details,
+            State: state,
+            LargeImage: largeImage,
+            LargeText: game.Name,
+            SmallImage: smallImage,
+            SmallText: smallText,
+            ClientId: clientId,
+            SourcePid: sourcePid,
+            SessionKey: $"steam:game:{game.AppId}",
+            StatusDisplayType: hasCustomClientId ? 0 : 2);
+    }
+
+    public static DetectedActivity BuildSteamBrowsingActivity(
+        ForegroundWindowInfo win,
+        SteamSettings settings,
+        int libraryTotalCount,
+        string defaultClientId)
+    {
+        var clientId = ResolveClientId(settings.ClientId, defaultClientId);
+        var hasCustomClientId = !string.IsNullOrWhiteSpace(settings.ClientId);
+
+        var details = hasCustomClientId ? "Browsing Steam" : "Steam";
+        var state = settings.ShowLibraryCount && libraryTotalCount > 0
+            ? $"{libraryTotalCount:N0} games in library"
+            : "Browsing Steam";
+
+        return new DetectedActivity(
+            RuleId: "steam:client",
+            AppName: "Steam",
+            Kind: ActivityKind.Watching,
+            Details: details,
+            State: state,
+            LargeImage: ConfigStore.SteamIconUrl,
+            LargeText: "Steam",
+            SmallImage: string.Empty,
+            SmallText: string.Empty,
+            ClientId: clientId,
+            SourcePid: win.Pid,
+            SessionKey: "steam:client",
+            StatusDisplayType: hasCustomClientId ? 0 : 2);
     }
 
     public static DetectedActivity ParseBrowserActivity(
@@ -598,6 +666,41 @@ public static partial class TitleParser
         }
 
         return CreateRuleActivity(rule, pid, details, state, clientId, $"{rule.Id}:{project}", hasCustomClientId ? 0 : 2);
+    }
+
+    private static DetectedActivity ParseSpotify(AppRule rule, int pid, string title, string clientId)
+    {
+        var hasCustomClientId = !string.IsNullOrWhiteSpace(rule.ClientId);
+        var clean = title.Trim();
+        var isIdle = string.IsNullOrWhiteSpace(clean) ||
+                     clean.Equals("Spotify", StringComparison.OrdinalIgnoreCase) ||
+                     clean.Equals("Spotify Free", StringComparison.OrdinalIgnoreCase) ||
+                     clean.Equals("Spotify Premium", StringComparison.OrdinalIgnoreCase);
+
+        if (!rule.ShowFileName || isIdle)
+        {
+            var idleDetails = hasCustomClientId ? "Listening on Spotify" : rule.Name;
+            var idleState = hasCustomClientId ? rule.Name : "Listening on Spotify";
+            return CreateRuleActivity(rule, pid, idleDetails, idleState, clientId, rule.Id, hasCustomClientId ? 0 : 2);
+        }
+
+        string track = clean;
+        string artist = string.Empty;
+        foreach (var sep in DashSeparators)
+        {
+            var idx = clean.IndexOf(sep, StringComparison.Ordinal);
+            if (idx > 0 && idx + sep.Length < clean.Length)
+            {
+                artist = clean[..idx].Trim();
+                track = clean[(idx + sep.Length)..].Trim();
+                break;
+            }
+        }
+
+        var details = track;
+        var state = !string.IsNullOrWhiteSpace(artist) ? $"by {artist}" : "Spotify";
+        var statusDisplayType = hasCustomClientId ? 0 : 2;
+        return CreateRuleActivity(rule, pid, details, state, clientId, $"{rule.Id}:{clean}", statusDisplayType);
     }
 
     private static DetectedActivity ParseGenericOrTemplate(AppRule rule, int pid, string title, string clientId)

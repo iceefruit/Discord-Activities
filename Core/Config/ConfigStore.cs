@@ -6,10 +6,11 @@ namespace Presence.Core;
 
 public class ConfigStore
 {
-    public const int CurrentConfigVersion = 4;
+    public const int CurrentConfigVersion = 5;
     public const string BuiltInDefaultClientId = "1576874609507049613";
     public const string IconBaseUrl = "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/";
 
+    public const string SteamIconUrl = IconBaseUrl + "steam.png";
     public const string YouTubeSquareIconUrl = "https://img.icons8.com/color/512/youtube-play.png";
     public const string GoogleIconUrl = IconBaseUrl + "google.png";
     public const string CanvaIconUrl = IconBaseUrl + "canva.png";
@@ -23,6 +24,17 @@ public class ConfigStore
     private const string VisualStudioIconUrl = "https://img.icons8.com/color/512/visual-studio--v2.png";
     private const string JetBrainsIconUrl = "https://avatars.githubusercontent.com/u/878437?v=4";
     private const string UnityIconUrl = "https://img.icons8.com/ios-filled/512/ffffff/unity.png";
+    private const string RobloxIconUrl = IconBaseUrl + "roblox.png";
+    private const string MinecraftIconUrl = IconBaseUrl + "minecraft.png";
+    private const string EpicGamesIconUrl = IconBaseUrl + "epic-games.png";
+    private const string UnrealEngineIconUrl = IconBaseUrl + "unreal-engine.png";
+    private const string ObsStudioIconUrl = "https://img.icons8.com/color/512/obs-studio.png";
+    private const string VlcIconUrl = "https://img.icons8.com/color/512/vlc.png";
+    private const string DaVinciResolveIconUrl = "https://img.icons8.com/color/512/davinci-resolve.png";
+    private const string PhotoshopIconUrl = "https://img.icons8.com/color/512/adobe-photoshop--v1.png";
+    private const string PremiereProIconUrl = "https://img.icons8.com/color/512/adobe-premiere-pro--v1.png";
+    private const string AfterEffectsIconUrl = "https://img.icons8.com/color/512/adobe-after-effects--v1.png";
+    private const string ValorantIconUrl = "https://img.icons8.com/color/512/valorant.png";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -48,6 +60,18 @@ public class ConfigStore
         ["Neovim"] = Icon("neovim.png"),
         ["Unity"] = UnityIconUrl,
         ["Godot"] = Icon("godot.png"),
+        ["Unreal Engine"] = UnrealEngineIconUrl,
+        ["Steam"] = SteamIconUrl,
+        ["Roblox"] = RobloxIconUrl,
+        ["Minecraft"] = MinecraftIconUrl,
+        ["Valorant"] = ValorantIconUrl,
+        ["Epic Games"] = EpicGamesIconUrl,
+        ["OBS Studio"] = ObsStudioIconUrl,
+        ["VLC"] = VlcIconUrl,
+        ["DaVinci Resolve"] = DaVinciResolveIconUrl,
+        ["Adobe Photoshop"] = PhotoshopIconUrl,
+        ["Adobe Premiere Pro"] = PremiereProIconUrl,
+        ["Adobe After Effects"] = AfterEffectsIconUrl,
         ["Obsidian"] = Icon("obsidian.png"),
         ["Notion"] = Icon("notion.png"),
         ["FL Studio"] = Icon("fl-studio.png"),
@@ -117,6 +141,10 @@ public class ConfigStore
             }
 
             config.Browser ??= new BrowserSettings();
+            config.Steam ??= new SteamSettings();
+            config.Steam.HiddenAppIds ??= new List<uint>();
+            config.Steam.CustomSteamPath ??= string.Empty;
+            config.Steam.ClientId ??= string.Empty;
             config.Apps ??= new List<AppRule>();
             config.SkippedUpdateVersion ??= string.Empty;
             config.LastInstalledVersion ??= string.Empty;
@@ -142,9 +170,15 @@ public class ConfigStore
                 modified = true;
             }
 
-            if (config.ConfigVersion < CurrentConfigVersion)
+            if (config.ConfigVersion < 4)
             {
                 MigrateToV4(config);
+                modified = true;
+            }
+
+            if (config.ConfigVersion < CurrentConfigVersion)
+            {
+                MigrateToV5(config);
                 modified = true;
             }
 
@@ -191,6 +225,7 @@ public class ConfigStore
             EnableBrowserBridge = true,
             ClientId = string.Empty
         },
+        Steam = new SteamSettings(),
         Apps = CreateDefaultRules()
     };
 
@@ -239,12 +274,32 @@ public class ConfigStore
         config.Browser.ShowPageTitles = true;
         config.Browser.ShowSearchQueries = true;
         config.Browser.EnableBrowserBridge = true;
+        config.ConfigVersion = 4;
+    }
+
+    private static void MigrateToV5(AppConfig config)
+    {
+        config.Steam ??= new SteamSettings();
+        config.Steam.HiddenAppIds ??= new List<uint>();
+
+        var existingIds = config.Apps
+            .Select(r => r.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var def in CreateDefaultRules())
+        {
+            if (existingIds.Add(def.Id))
+            {
+                config.Apps.Add(def);
+            }
+        }
+
         config.ConfigVersion = CurrentConfigVersion;
     }
 
     public static List<AppRule> CreateDefaultRules()
     {
-        static AppRule Desktop(string id, string name, string[] processNames, ParserMode parser, string imageUrl) => new()
+        static AppRule Desktop(string id, string name, string[] processNames, ParserMode parser, string imageUrl, ActivityKind activity = ActivityKind.Watching) => new()
         {
             Id = id,
             Name = name,
@@ -252,12 +307,12 @@ public class ConfigStore
             Enabled = true,
             ProcessNames = [.. processNames],
             Parser = parser,
-            ActivityType = ActivityKind.Watching,
+            ActivityType = activity,
             ImageUrl = imageUrl,
             ShowFileName = true
         };
 
-        static AppRule Generic(string id, string name, string[] processNames, string details, string state, string imageUrl) => new()
+        static AppRule Generic(string id, string name, string[] processNames, string details, string state, string imageUrl, ActivityKind activity = ActivityKind.Watching) => new()
         {
             Id = id,
             Name = name,
@@ -265,7 +320,7 @@ public class ConfigStore
             Enabled = true,
             ProcessNames = [.. processNames],
             Parser = ParserMode.Generic,
-            ActivityType = ActivityKind.Watching,
+            ActivityType = activity,
             DetailsTemplate = details,
             StateTemplate = state,
             ImageUrl = imageUrl
@@ -298,6 +353,18 @@ public class ConfigStore
             Desktop("jetbrains", "JetBrains IDE", ["idea64", "pycharm64", "webstorm64", "rider64", "clion64", "goland64"], ParserMode.JetBrains, JetBrainsIconUrl),
             Generic("unity", "Unity", ["Unity"], "{title}", "Unity Editor", UnityIconUrl),
             Generic("godot", "Godot", ["Godot", "Godot_v4"], "{title}", "Godot Engine", Icon("godot.png")),
+            Generic("unreal-engine", "Unreal Engine", ["UnrealEditor", "UE4Editor"], "Unreal Engine", "{title}", UnrealEngineIconUrl),
+            Generic("roblox", "Roblox", ["RobloxPlayerBeta", "RobloxStudioBeta"], "{app}", "Playing Roblox", RobloxIconUrl, ActivityKind.Playing),
+            Generic("minecraft", "Minecraft", ["Minecraft", "Minecraft.Windows", "PrismLauncher", "ModrinthApp"], "{app}", "Playing Minecraft", MinecraftIconUrl, ActivityKind.Playing),
+            Generic("valorant", "Valorant", ["VALORANT-Win64-Shipping", "VALORANT"], "{app}", "In a match", ValorantIconUrl, ActivityKind.Playing),
+            Generic("epic-games", "Epic Games", ["EpicGamesLauncher"], "Epic Games", "Browsing Epic Games", EpicGamesIconUrl),
+            Desktop("spotify-desktop", "Spotify", ["Spotify"], ParserMode.Spotify, Icon("spotify.png"), ActivityKind.Listening),
+            Generic("obs-studio", "OBS Studio", ["obs64", "obs32"], "OBS Studio", "{title}", ObsStudioIconUrl),
+            Generic("davinci-resolve", "DaVinci Resolve", ["Resolve"], "DaVinci Resolve", "{title}", DaVinciResolveIconUrl),
+            Generic("photoshop", "Adobe Photoshop", ["Photoshop"], "Adobe Photoshop", "{title}", PhotoshopIconUrl),
+            Generic("premiere-pro", "Adobe Premiere Pro", ["Adobe Premiere Pro"], "Adobe Premiere Pro", "{title}", PremiereProIconUrl),
+            Generic("after-effects", "Adobe After Effects", ["AfterFX"], "Adobe After Effects", "{title}", AfterEffectsIconUrl),
+            Generic("vlc", "VLC Media Player", ["vlc"], "VLC Media Player", "{title}", VlcIconUrl),
             Generic("obsidian", "Obsidian", ["Obsidian"], "{title}", "Obsidian", Icon("obsidian.png")),
             Generic("notion", "Notion", ["Notion"], "{title}", "Notion", Icon("notion.png")),
             Generic("fl-studio", "FL Studio", ["FL64", "FL"], "Making music", "FL Studio", Icon("fl-studio.png")),

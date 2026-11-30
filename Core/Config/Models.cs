@@ -26,7 +26,8 @@ public enum ParserMode
     JetBrains,
     VisualStudio,
     CliCwd,
-    Template
+    Template,
+    Spotify
 }
 
 public enum DiscordConnectionState
@@ -83,6 +84,18 @@ public class BrowserSettings
     public string ClientId { get; set; } = string.Empty;
 }
 
+public class SteamSettings
+{
+    public bool Enabled { get; set; } = true;
+    public bool ShowGameArtwork { get; set; } = true;
+    public bool ShowSteamBrowsing { get; set; } = true;
+    public bool ShowLibraryCount { get; set; } = true;
+    public bool IncludeLuaTools { get; set; } = true;
+    public string CustomSteamPath { get; set; } = string.Empty;
+    public string ClientId { get; set; } = string.Empty;
+    public List<uint> HiddenAppIds { get; set; } = [];
+}
+
 public class AppConfig
 {
     public int ConfigVersion { get; set; } = 1;
@@ -98,6 +111,7 @@ public class AppConfig
     public string LastInstalledVersion { get; set; } = string.Empty;
     public DateTimeOffset? LastUpdateCheckUtc { get; set; }
     public BrowserSettings Browser { get; set; } = new();
+    public SteamSettings Steam { get; set; } = new();
     public List<AppRule> Apps { get; set; } = [];
 }
 
@@ -165,4 +179,6 @@ public sealed record SwitchableApp(
     string RuleId,
     bool IsBrowser,
     bool IsCli,
-    int CliPid = 0);
+    int CliPid = 0,
+    bool IsSteam = false,
+    uint SteamAppId = 0);

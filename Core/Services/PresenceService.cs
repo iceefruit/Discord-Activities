@@ -13,6 +13,7 @@ internal interface IWindowEnvironment
     Task<BrowserMediaInfo?> TryGetBrowserMediaAsync(string processName, string? windowTitleHint = null);
     bool IsTerminalProcess(string processName);
     ProcessInspector.CliMatch? FindActiveCliTool(int terminalPid, string terminalTitle, IReadOnlyList<AppRule> enabledCliRules);
+    uint GetSteamRunningAppId();
 }
 
 internal sealed class SystemWindowEnvironment : IWindowEnvironment
@@ -46,6 +47,9 @@ internal sealed class SystemWindowEnvironment : IWindowEnvironment
         string terminalTitle,
         IReadOnlyList<AppRule> enabledCliRules) =>
         ProcessInspector.FindActiveCliTool(terminalPid, terminalTitle, enabledCliRules);
+
+    public uint GetSteamRunningAppId() =>
+        SteamLibraryService.ReadRunningAppIdFromRegistry();
 }
 
 public sealed record PresenceSnapshot(
@@ -112,6 +116,8 @@ public sealed class PresenceService : IAsyncDisposable
 
     public event Action<PresenceSnapshot>? SnapshotChanged;
 
+    public SteamLibraryService SteamLibrary { get; }
+
     public PresenceSnapshot CurrentSnapshot { get; private set; }
 
     public SwitchableApp? PinnedTarget
@@ -144,6 +150,7 @@ public sealed class PresenceService : IAsyncDisposable
         _utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
         _ownsRuntimeHooks = enableRuntimeHooks;
         _bridge = bridge ?? (enableRuntimeHooks ? new BrowserBridgeServer() : null);
+        SteamLibrary = new SteamLibraryService();
         _sessionStartUtc = _utcNow();
 
         CurrentSnapshot = new PresenceSnapshot(
@@ -176,6 +183,7 @@ public sealed class PresenceService : IAsyncDisposable
         {
             MediaSessionReader.MediaStateChanged += WakeLoop;
             MediaSessionReader.StartMonitoring();
+            _ = SteamLibrary.RefreshAsync(GetConfigSnapshot().Steam);
         }
 
         _cts = new CancellationTokenSource();
@@ -209,9 +217,20 @@ public sealed class PresenceService : IAsyncDisposable
 
     public void ReloadConfig(AppConfig config)
     {
+        bool shouldRescanSteam;
+        SteamSettings nextSteam;
         lock (_configLock)
         {
+            var prevSteam = _config.Steam;
             _config = CloneConfig(config);
+            nextSteam = _config.Steam;
+            shouldRescanSteam = prevSteam.IncludeLuaTools != nextSteam.IncludeLuaTools ||
+                                !string.Equals(prevSteam.CustomSteamPath, nextSteam.CustomSteamPath, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (shouldRescanSteam && _ownsRuntimeHooks)
+        {
+            _ = SteamLibrary.RefreshAsync(nextSteam);
         }
 
         _lastSentFingerprint = string.Empty;
@@ -256,12 +275,60 @@ public sealed class PresenceService : IAsyncDisposable
             .ToList();
 
         var rawCandidates = new List<(SwitchableApp Item, string SuffixHint)>();
+        var addedSteamAppIds = new HashSet<uint>();
+
+        if (cfg.Steam.Enabled)
+        {
+            var runningSteam = TryDetectRunningSteamGame(cfg, visibleWindows);
+            if (runningSteam is { } activeGame && addedSteamAppIds.Add(activeGame.Game.AppId))
+            {
+                var steamItem = new SwitchableApp(
+                    Key: $"steam:{activeGame.Game.AppId}",
+                    DisplayName: activeGame.Game.Name,
+                    AppName: activeGame.Game.Name,
+                    Hwnd: activeGame.Hwnd,
+                    WindowPid: activeGame.Pid,
+                    RuleId: $"steam:{activeGame.Game.AppId}",
+                    IsBrowser: false,
+                    IsCli: false,
+                    CliPid: 0,
+                    IsSteam: true,
+                    SteamAppId: activeGame.Game.AppId);
+                rawCandidates.Add((steamItem, "Steam"));
+            }
+        }
 
         foreach (var win in visibleWindows)
         {
             if (string.IsNullOrWhiteSpace(win.ProcessName) || IsSwitchExcludedWindow(win))
             {
                 continue;
+            }
+
+            if (cfg.Steam.Enabled)
+            {
+                var steamMatch = SteamLibrary.TryMatchWindowToSteamGame(win);
+                if (steamMatch is not null && !IsSteamAppHidden(steamMatch.AppId, cfg.Steam))
+                {
+                    if (steamMatch.AppId == 0 || addedSteamAppIds.Add(steamMatch.AppId))
+                    {
+                        var steamItem = new SwitchableApp(
+                            Key: $"steam:{steamMatch.AppId}:{win.Hwnd}",
+                            DisplayName: steamMatch.Name,
+                            AppName: steamMatch.Name,
+                            Hwnd: win.Hwnd,
+                            WindowPid: win.Pid,
+                            RuleId: $"steam:{steamMatch.AppId}",
+                            IsBrowser: false,
+                            IsCli: false,
+                            CliPid: 0,
+                            IsSteam: true,
+                            SteamAppId: steamMatch.AppId);
+                        rawCandidates.Add((steamItem, "Steam"));
+                    }
+
+                    continue;
+                }
             }
 
             if (_env.IsBrowserProcess(win.ProcessName))
@@ -630,6 +697,32 @@ public sealed class PresenceService : IAsyncDisposable
             RecordForegroundFocus(fg.Hwnd);
         }
 
+        if (fg is not null && cfg.Steam.Enabled && !IsIgnoredForeground(fg))
+        {
+            var fgSteamGame = SteamLibrary.TryMatchWindowToSteamGame(fg);
+            if (fgSteamGame is not null && !IsSteamAppHidden(fgSteamGame.AppId, cfg.Steam))
+            {
+                var libTotal = SteamLibrary.CurrentSnapshot.TotalCount;
+                return (TitleParser.BuildSteamGameActivity(fgSteamGame, cfg.Steam, libTotal, cfg.DefaultClientId, fg.Pid), false);
+            }
+
+            if (SteamLibraryService.IsSteamClientProcess(fg.ProcessName))
+            {
+                var runningSteam = TryDetectRunningSteamGame(cfg, visibleWindows: null);
+                if (runningSteam is { } active)
+                {
+                    var libTotal = SteamLibrary.CurrentSnapshot.TotalCount;
+                    return (TitleParser.BuildSteamGameActivity(active.Game, cfg.Steam, libTotal, cfg.DefaultClientId, active.Pid), false);
+                }
+
+                if (cfg.Steam.ShowSteamBrowsing)
+                {
+                    var libTotal = SteamLibrary.CurrentSnapshot.TotalCount;
+                    return (TitleParser.BuildSteamBrowsingActivity(fg, cfg.Steam, libTotal, cfg.DefaultClientId), false);
+                }
+            }
+        }
+
         if (fg is not null && IsCandidateEnabled(fg, cfg))
         {
             var (activity, incognitoHidden) = await EvaluateWindowAsync(fg, cfg).ConfigureAwait(false);
@@ -641,6 +734,16 @@ public sealed class PresenceService : IAsyncDisposable
             if (activity is not null)
             {
                 return (activity, false);
+            }
+        }
+
+        if (cfg.Steam.Enabled && (cfg.KeepLastWhenIdleOrDiscord || fg is null || !IsIgnoredForeground(fg)))
+        {
+            var runningSteam = TryDetectRunningSteamGame(cfg, visibleWindows: null);
+            if (runningSteam is { } active)
+            {
+                var libTotal = SteamLibrary.CurrentSnapshot.TotalCount;
+                return (TitleParser.BuildSteamGameActivity(active.Game, cfg.Steam, libTotal, cfg.DefaultClientId, active.Pid), false);
             }
         }
 
@@ -732,6 +835,16 @@ public sealed class PresenceService : IAsyncDisposable
             if (activity is not null)
             {
                 return activity;
+            }
+        }
+
+        if (cfg.Steam.Enabled)
+        {
+            var runningSteam = TryDetectRunningSteamGame(cfg, visibleWindows);
+            if (runningSteam is { } active)
+            {
+                var libTotal = SteamLibrary.CurrentSnapshot.TotalCount;
+                return TitleParser.BuildSteamGameActivity(active.Game, cfg.Steam, libTotal, cfg.DefaultClientId, active.Pid);
             }
         }
 
@@ -828,6 +941,40 @@ public sealed class PresenceService : IAsyncDisposable
         SwitchableApp pinned,
         AppConfig cfg)
     {
+        if (pinned.IsSteam)
+        {
+            if (!cfg.Steam.Enabled || IsSteamAppHidden(pinned.SteamAppId, cfg.Steam))
+            {
+                return (false, null, false);
+            }
+
+            if (pinned.Hwnd != 0)
+            {
+                var pinnedWin = _env.TryGetVisibleWindowInfo(pinned.Hwnd, pinned.WindowPid);
+                if (pinnedWin is not null)
+                {
+                    var matched = SteamLibrary.TryMatchWindowToSteamGame(pinnedWin);
+                    if (matched is not null && (pinned.SteamAppId == 0 || matched.AppId == pinned.SteamAppId))
+                    {
+                        var libTotal = SteamLibrary.CurrentSnapshot.TotalCount;
+                        return (true, TitleParser.BuildSteamGameActivity(matched, cfg.Steam, libTotal, cfg.DefaultClientId, pinnedWin.Pid), false);
+                    }
+                }
+            }
+
+            if (pinned.SteamAppId > 0)
+            {
+                var running = TryDetectRunningSteamGame(cfg, visibleWindows: null);
+                if (running is { } active && active.Game.AppId == pinned.SteamAppId)
+                {
+                    var libTotal = SteamLibrary.CurrentSnapshot.TotalCount;
+                    return (true, TitleParser.BuildSteamGameActivity(active.Game, cfg.Steam, libTotal, cfg.DefaultClientId, active.Pid), false);
+                }
+            }
+
+            return (false, null, false);
+        }
+
         var win = _env.TryGetVisibleWindowInfo(pinned.Hwnd, pinned.WindowPid);
         if (win is null)
         {
@@ -961,8 +1108,62 @@ public sealed class PresenceService : IAsyncDisposable
             EnableBrowserBridge = source.Browser?.EnableBrowserBridge ?? true,
             ClientId = source.Browser?.ClientId ?? string.Empty
         },
+        Steam = new SteamSettings
+        {
+            Enabled = source.Steam?.Enabled ?? true,
+            ShowGameArtwork = source.Steam?.ShowGameArtwork ?? true,
+            ShowSteamBrowsing = source.Steam?.ShowSteamBrowsing ?? true,
+            ShowLibraryCount = source.Steam?.ShowLibraryCount ?? true,
+            IncludeLuaTools = source.Steam?.IncludeLuaTools ?? true,
+            CustomSteamPath = source.Steam?.CustomSteamPath ?? string.Empty,
+            ClientId = source.Steam?.ClientId ?? string.Empty,
+            HiddenAppIds = source.Steam?.HiddenAppIds is { } hidden ? new List<uint>(hidden) : new List<uint>()
+        },
         Apps = source.Apps?.Select(r => r.Clone()).ToList() ?? new List<AppRule>()
     };
+
+    private (SteamGameEntry Game, int Pid, nint Hwnd)? TryDetectRunningSteamGame(
+        AppConfig cfg,
+        IReadOnlyList<ForegroundWindowInfo>? visibleWindows)
+    {
+        var runningAppId = _env.GetSteamRunningAppId();
+        var windows = visibleWindows ?? _env.GetVisibleTopLevelWindows();
+
+        // When Spacewar (480) or no registry AppID is reported, check visible windows under steamapps\common\ first
+        if (runningAppId is 0 or 480)
+        {
+            foreach (var win in windows)
+            {
+                if (IsIgnoredForeground(win))
+                {
+                    continue;
+                }
+
+                var matched = SteamLibrary.TryMatchWindowToSteamGame(win);
+                if (matched is not null && !IsSteamAppHidden(matched.AppId, cfg.Steam))
+                {
+                    return (matched, win.Pid, win.Hwnd);
+                }
+            }
+        }
+
+        if (runningAppId > 0 && !IsSteamAppHidden(runningAppId, cfg.Steam))
+        {
+            var game = SteamLibrary.TryGetGameById(runningAppId);
+            if (game is not null)
+            {
+                var matchingWindow = windows.FirstOrDefault(w =>
+                    !IsIgnoredForeground(w) &&
+                    SteamLibrary.TryMatchWindowToSteamGame(w)?.AppId == runningAppId);
+                return (game, matchingWindow?.Pid ?? 0, matchingWindow?.Hwnd ?? 0);
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsSteamAppHidden(uint appId, SteamSettings settings) =>
+        appId > 0 && settings.HiddenAppIds.Contains(appId);
 
     private async Task<DiscordConnectionState> ClearPresenceAsync(AppConfig cfg, CancellationToken ct)
     {
