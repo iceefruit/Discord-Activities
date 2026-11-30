@@ -5,6 +5,7 @@ namespace Presence.Core;
 internal interface IWindowEnvironment
 {
     ForegroundWindowInfo? GetForegroundWindowInfo();
+    ForegroundWindowInfo? TryGetVisibleWindowInfo(nint hwnd, int expectedPid = 0);
     IReadOnlyList<ForegroundWindowInfo> GetVisibleTopLevelWindows();
     bool IsBrowserProcess(string processName);
     bool IsIncognito(ForegroundWindowInfo window);
@@ -17,6 +18,9 @@ internal sealed class SystemWindowEnvironment : IWindowEnvironment
 {
     public ForegroundWindowInfo? GetForegroundWindowInfo() =>
         WindowWatcher.GetForegroundWindowInfo();
+
+    public ForegroundWindowInfo? TryGetVisibleWindowInfo(nint hwnd, int expectedPid = 0) =>
+        WindowWatcher.TryGetVisibleWindowInfo(hwnd, expectedPid);
 
     public IReadOnlyList<ForegroundWindowInfo> GetVisibleTopLevelWindows() =>
         WindowWatcher.GetVisibleTopLevelWindows();
@@ -77,9 +81,12 @@ public sealed class PresenceService : IAsyncDisposable
     private readonly IWindowEnvironment _env;
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly object _configLock = new();
+    private readonly object _overrideLock = new();
+    private readonly SemaphoreSlim _wakeSignal = new(0, 1);
     private readonly ConcurrentDictionary<nint, long> _focusOrderByHwnd = new();
 
     private AppConfig _config;
+    private SwitchableApp? _pinnedTarget;
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
 
@@ -99,6 +106,17 @@ public sealed class PresenceService : IAsyncDisposable
     public event Action<PresenceSnapshot>? SnapshotChanged;
 
     public PresenceSnapshot CurrentSnapshot { get; private set; }
+
+    public SwitchableApp? PinnedTarget
+    {
+        get
+        {
+            lock (_overrideLock)
+            {
+                return _pinnedTarget;
+            }
+        }
+    }
 
     public PresenceService(AppConfig initialConfig)
         : this(initialConfig, new DiscordIpcClient(), new SystemWindowEnvironment(), null)
@@ -166,6 +184,7 @@ public sealed class PresenceService : IAsyncDisposable
         }
 
         _lastSentFingerprint = string.Empty;
+        WakeLoop();
     }
 
     public void SetPaused(bool paused)
@@ -176,6 +195,161 @@ public sealed class PresenceService : IAsyncDisposable
             _lastSentFingerprint = string.Empty;
             _lastActivity = null;
             _pendingPostConnectRefreshUtc = null;
+        }
+
+        WakeLoop();
+    }
+
+    public void SetPinnedTarget(SwitchableApp? target)
+    {
+        lock (_overrideLock)
+        {
+            _pinnedTarget = target;
+        }
+
+        _lastSentFingerprint = string.Empty;
+        WakeLoop();
+    }
+
+    public IReadOnlyList<SwitchableApp> GetOpenSwitchableApps()
+    {
+        var cfg = GetConfigSnapshot();
+        var visibleWindows = _env.GetVisibleTopLevelWindows();
+        if (visibleWindows.Count == 0)
+        {
+            return Array.Empty<SwitchableApp>();
+        }
+
+        var enabledCliRules = cfg.Apps
+            .Where(a => a.Enabled && a.Category == AppCategory.Cli)
+            .ToList();
+
+        var rawCandidates = new List<(SwitchableApp Item, string SuffixHint)>();
+
+        foreach (var win in visibleWindows)
+        {
+            if (string.IsNullOrWhiteSpace(win.ProcessName) || IsSwitchExcludedWindow(win))
+            {
+                continue;
+            }
+
+            if (_env.IsBrowserProcess(win.ProcessName))
+            {
+                if (!cfg.Browser.Enabled || _env.IsIncognito(win))
+                {
+                    continue;
+                }
+
+                var browserAct = TitleParser.ParseBrowserActivity(win, cfg.Browser, cfg.DefaultClientId, media: null);
+                var item = new SwitchableApp(
+                    Key: $"browser:{win.Hwnd}",
+                    DisplayName: browserAct.AppName,
+                    AppName: browserAct.AppName,
+                    Hwnd: win.Hwnd,
+                    WindowPid: win.Pid,
+                    RuleId: "browser",
+                    IsBrowser: true,
+                    IsCli: false);
+                rawCandidates.Add((item, browserAct.Details));
+                continue;
+            }
+
+            if (_env.IsTerminalProcess(win.ProcessName) && enabledCliRules.Count > 0)
+            {
+                var cliMatch = _env.FindActiveCliTool(win.Pid, win.Title, enabledCliRules);
+                if (cliMatch is not null)
+                {
+                    var item = new SwitchableApp(
+                        Key: $"cli:{win.Hwnd}:{cliMatch.Rule.Id}:{cliMatch.Pid}",
+                        DisplayName: cliMatch.Rule.Name,
+                        AppName: cliMatch.Rule.Name,
+                        Hwnd: win.Hwnd,
+                        WindowPid: win.Pid,
+                        RuleId: cliMatch.Rule.Id,
+                        IsBrowser: false,
+                        IsCli: true,
+                        CliPid: cliMatch.Pid);
+                    var hint = !string.IsNullOrWhiteSpace(cliMatch.FolderName) ? cliMatch.FolderName : win.Title;
+                    rawCandidates.Add((item, hint));
+                    continue;
+                }
+            }
+
+            var matchedRule = cfg.Apps.FirstOrDefault(r =>
+                r.Enabled &&
+                r.Category != AppCategory.Cli &&
+                r.ProcessNames.Any(p => string.Equals(p, win.ProcessName, StringComparison.OrdinalIgnoreCase)));
+
+            if (matchedRule is not null)
+            {
+                var ruleAct = TitleParser.ParseRuleActivity(matchedRule, win, cfg.DefaultClientId);
+                var hint = !string.IsNullOrWhiteSpace(ruleAct.State) &&
+                           !string.Equals(ruleAct.State, matchedRule.Name, StringComparison.OrdinalIgnoreCase) &&
+                           !string.Equals(ruleAct.State, "Active", StringComparison.OrdinalIgnoreCase) &&
+                           !string.Equals(ruleAct.State, "Idle", StringComparison.OrdinalIgnoreCase)
+                    ? ruleAct.State
+                    : !string.IsNullOrWhiteSpace(ruleAct.Details) &&
+                      !string.Equals(ruleAct.Details, matchedRule.Name, StringComparison.OrdinalIgnoreCase)
+                        ? ruleAct.Details
+                        : win.Title;
+
+                var item = new SwitchableApp(
+                    Key: $"app:{win.Hwnd}:{matchedRule.Id}",
+                    DisplayName: matchedRule.Name,
+                    AppName: matchedRule.Name,
+                    Hwnd: win.Hwnd,
+                    WindowPid: win.Pid,
+                    RuleId: matchedRule.Id,
+                    IsBrowser: false,
+                    IsCli: false);
+                rawCandidates.Add((item, hint));
+            }
+        }
+
+        if (rawCandidates.Count == 0)
+        {
+            return Array.Empty<SwitchableApp>();
+        }
+
+        var countsByName = rawCandidates
+            .GroupBy(c => c.Item.AppName, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+
+        var result = new List<SwitchableApp>(rawCandidates.Count);
+        foreach (var (item, suffixHint) in rawCandidates)
+        {
+            var count = countsByName.GetValueOrDefault(item.AppName, 1);
+            if (count <= 1)
+            {
+                result.Add(item);
+                continue;
+            }
+
+            var shortHint = ShortenMenuSuffix(suffixHint);
+            var display = string.IsNullOrEmpty(shortHint)
+                ? $"{item.AppName} ({item.WindowPid})"
+                : $"{item.AppName} - {shortHint}";
+
+            result.Add(item with { DisplayName = display });
+        }
+
+        return result
+            .OrderBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(a => a.WindowPid)
+            .ToList();
+    }
+
+    private void WakeLoop()
+    {
+        try
+        {
+            if (_wakeSignal.CurrentCount == 0)
+            {
+                _wakeSignal.Release();
+            }
+        }
+        catch
+        {
         }
     }
 
@@ -220,7 +394,7 @@ public sealed class PresenceService : IAsyncDisposable
             var delayMs = Math.Clamp(cfg.PollIntervalMs, 1000, 15000);
             try
             {
-                await Task.Delay(delayMs, ct).ConfigureAwait(false);
+                await _wakeSignal.WaitAsync(delayMs, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -381,6 +555,18 @@ public sealed class PresenceService : IAsyncDisposable
 
     private async Task<(DetectedActivity? Activity, bool IncognitoHidden)> DetectCurrentActivityAsync(AppConfig cfg)
     {
+        var pinned = PinnedTarget;
+        if (pinned is not null)
+        {
+            var pinnedResult = await TryEvaluatePinnedTargetAsync(pinned, cfg).ConfigureAwait(false);
+            if (pinnedResult.IsValid)
+            {
+                return (pinnedResult.Activity, pinnedResult.IncognitoHidden);
+            }
+
+            ClearPinnedTargetIfSame(pinned);
+        }
+
         var fg = _env.GetForegroundWindowInfo();
         if (fg is not null && fg.Hwnd != 0 &&
             (fg.Hwnd != _lastRecordedForegroundHwnd || !_focusOrderByHwnd.ContainsKey(fg.Hwnd)))
@@ -540,6 +726,112 @@ public sealed class PresenceService : IAsyncDisposable
         return (null, false);
     }
 
+    private async Task<(bool IsValid, DetectedActivity? Activity, bool IncognitoHidden)> TryEvaluatePinnedTargetAsync(
+        SwitchableApp pinned,
+        AppConfig cfg)
+    {
+        var win = _env.TryGetVisibleWindowInfo(pinned.Hwnd, pinned.WindowPid);
+        if (win is null)
+        {
+            return (false, null, false);
+        }
+
+        if (pinned.IsBrowser)
+        {
+            if (!cfg.Browser.Enabled)
+            {
+                return (false, null, false);
+            }
+
+            if (_env.IsIncognito(win))
+            {
+                return (true, null, true);
+            }
+
+            var media = await _env.TryGetBrowserMediaAsync(win.ProcessName).ConfigureAwait(false);
+            return (true, TitleParser.ParseBrowserActivity(win, cfg.Browser, cfg.DefaultClientId, media), false);
+        }
+
+        if (pinned.IsCli)
+        {
+            var cliRule = cfg.Apps.FirstOrDefault(r =>
+                r.Enabled &&
+                r.Category == AppCategory.Cli &&
+                string.Equals(r.Id, pinned.RuleId, StringComparison.OrdinalIgnoreCase));
+
+            if (cliRule is null)
+            {
+                return (false, null, false);
+            }
+
+            var cliMatch = _env.FindActiveCliTool(win.Pid, win.Title, [cliRule]);
+            if (cliMatch is null)
+            {
+                return (false, null, false);
+            }
+
+            return (true, TitleParser.BuildCliActivity(cliMatch.Rule, cliMatch.Pid, cliMatch.FolderName, cfg.DefaultClientId), false);
+        }
+
+        var appRule = cfg.Apps.FirstOrDefault(r =>
+            r.Enabled &&
+            r.Category != AppCategory.Cli &&
+            string.Equals(r.Id, pinned.RuleId, StringComparison.OrdinalIgnoreCase));
+
+        if (appRule is null)
+        {
+            return (false, null, false);
+        }
+
+        return (true, TitleParser.ParseRuleActivity(appRule, win, cfg.DefaultClientId), false);
+    }
+
+    private void ClearPinnedTargetIfSame(SwitchableApp target)
+    {
+        lock (_overrideLock)
+        {
+            if (_pinnedTarget is not null && string.Equals(_pinnedTarget.Key, target.Key, StringComparison.Ordinal))
+            {
+                _pinnedTarget = null;
+            }
+        }
+    }
+
+    private static bool IsSwitchExcludedWindow(ForegroundWindowInfo win)
+    {
+        if (string.Equals(win.ProcessName, "Presence", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(win.ProcessName, "ShellExperienceHost", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(win.ProcessName, "SearchHost", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(win.ProcessName, "StartMenuExperienceHost", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(win.ProcessName, "LockApp", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(win.ProcessName, "ScreenClippingHost", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(win.ProcessName, "TextInputHost", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(win.ProcessName, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (string.Equals(win.ProcessName, "explorer", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.IsNullOrWhiteSpace(win.Title) ||
+                   win.Title.Equals("Program Manager", StringComparison.OrdinalIgnoreCase) ||
+                   win.Title.Equals("Task Switching", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return false;
+    }
+
+    private static string ShortenMenuSuffix(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = value.Trim();
+        return trimmed.Length > 28 ? trimmed[..25] + "..." : trimmed;
+    }
+
     private static bool IsIgnoredForeground(ForegroundWindowInfo win)
     {
         if (IgnoredProcesses.Contains(win.ProcessName))
@@ -602,6 +894,11 @@ public sealed class PresenceService : IAsyncDisposable
 
     private void PublishSnapshot(PresenceSnapshot snapshot)
     {
+        if (Equals(CurrentSnapshot, snapshot))
+        {
+            return;
+        }
+
         CurrentSnapshot = snapshot;
         SnapshotChanged?.Invoke(snapshot);
     }
@@ -635,5 +932,6 @@ public sealed class PresenceService : IAsyncDisposable
         }
 
         _ipc.Dispose();
+        _wakeSignal.Dispose();
     }
 }

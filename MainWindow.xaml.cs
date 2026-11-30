@@ -10,26 +10,16 @@ namespace Presence;
 public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm;
-    private readonly Action _onRequestHideToTray;
-    private readonly Action _onRequestQuit;
-    private readonly AppConfig _config;
     private readonly DispatcherTimer _elapsedTimer;
-    private bool _allowClose;
 
     public MainWindow(
         ConfigStore configStore,
         AppConfig config,
         PresenceService presenceService,
         Action<AppConfig> onConfigSaved,
-        Action onTogglePause,
-        Action onRequestHideToTray,
-        Action onRequestQuit)
+        Action onTogglePause)
     {
         InitializeComponent();
-
-        _config = config;
-        _onRequestHideToTray = onRequestHideToTray;
-        _onRequestQuit = onRequestQuit;
 
         _vm = new MainViewModel(
             configStore,
@@ -55,8 +45,6 @@ public partial class MainWindow : Window
         WindowChromeHelper.ApplyNativeCorners(this);
         WindowChromeHelper.ApplyOpacity(this, _vm.WindowOpacityValue);
     }
-
-    public void AllowClose() => _allowClose = true;
 
     public void SetPausedUi(bool isPaused) => _vm.SetPaused(isPaused);
 
@@ -100,23 +88,9 @@ public partial class MainWindow : Window
 
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
+        _elapsedTimer.Stop();
+        _vm.PropertyChanged -= OnViewModelPropertyChanged;
         _vm.FlushPendingSave();
-
-        if (_allowClose)
-        {
-            _elapsedTimer.Stop();
-            return;
-        }
-
-        if (_config.MinimizeToTray)
-        {
-            e.Cancel = true;
-            _onRequestHideToTray();
-        }
-        else
-        {
-            e.Cancel = true;
-            _onRequestQuit();
-        }
+        _vm.Dispose();
     }
 }

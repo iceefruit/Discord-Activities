@@ -6,7 +6,7 @@ namespace Presence.Core;
 
 public class ConfigStore
 {
-    public const int CurrentConfigVersion = 2;
+    public const int CurrentConfigVersion = 3;
     public const string BuiltInDefaultClientId = "1576874609507049613";
     public const string IconBaseUrl = "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/";
 
@@ -114,9 +114,15 @@ public class ConfigStore
                 modified = true;
             }
 
-            if (config.ConfigVersion < CurrentConfigVersion)
+            if (config.ConfigVersion < 2)
             {
                 MigrateToV2(config);
+                modified = true;
+            }
+
+            if (config.ConfigVersion < CurrentConfigVersion)
+            {
+                MigrateToV3(config);
                 modified = true;
             }
 
@@ -149,7 +155,7 @@ public class ConfigStore
         ConfigVersion = CurrentConfigVersion,
         DefaultClientId = BuiltInDefaultClientId,
         PollIntervalMs = 2000,
-        StartWithWindows = false,
+        StartWithWindows = true,
         MinimizeToTray = true,
         KeepLastWhenIdleOrDiscord = true,
         DarkTheme = true,
@@ -193,6 +199,13 @@ public class ConfigStore
             }
         }
 
+        config.ConfigVersion = 2;
+    }
+
+    private static void MigrateToV3(AppConfig config)
+    {
+        config.StartWithWindows = true;
+        config.MinimizeToTray = true;
         config.ConfigVersion = CurrentConfigVersion;
     }
 

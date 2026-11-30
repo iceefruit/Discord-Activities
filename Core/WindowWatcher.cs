@@ -44,6 +44,10 @@ public static class WindowWatcher
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindow(nint hWnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindowVisible(nint hwnd);
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
@@ -63,10 +67,37 @@ public static class WindowWatcher
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CloseHandle(nint hObject);
 
+    [ThreadStatic]
+    private static char[]? t_titleBuffer;
+
+    [ThreadStatic]
+    private static char[]? t_pathBuffer;
+
     public static ForegroundWindowInfo? GetForegroundWindowInfo()
     {
         var hwnd = GetForegroundWindow();
         return hwnd == 0 ? null : TryReadWindowInfo(hwnd, requireTitleAndProcess: false);
+    }
+
+    public static ForegroundWindowInfo? TryGetVisibleWindowInfo(nint hwnd, int expectedPid = 0)
+    {
+        if (hwnd == 0 || !IsWindow(hwnd) || !IsWindowVisible(hwnd))
+        {
+            return null;
+        }
+
+        var info = TryReadWindowInfo(hwnd, requireTitleAndProcess: false);
+        if (info is null)
+        {
+            return null;
+        }
+
+        if (expectedPid > 0 && info.Pid != expectedPid)
+        {
+            return null;
+        }
+
+        return info;
     }
 
     public static List<ForegroundWindowInfo> GetVisibleTopLevelWindows()
@@ -166,8 +197,15 @@ public static class WindowWatcher
             return string.Empty;
         }
 
-        var buffer = new char[len + 1];
-        var copied = GetWindowTextW(hwnd, buffer, buffer.Length);
+        var needed = len + 1;
+        var buffer = t_titleBuffer;
+        if (buffer is null || buffer.Length < needed)
+        {
+            buffer = new char[Math.Max(512, needed)];
+            t_titleBuffer = buffer;
+        }
+
+        var copied = GetWindowTextW(hwnd, buffer, needed);
         return copied > 0 ? new string(buffer, 0, copied) : string.Empty;
     }
 
@@ -181,7 +219,13 @@ public static class WindowWatcher
 
         try
         {
-            var buffer = new char[1024];
+            var buffer = t_pathBuffer;
+            if (buffer is null)
+            {
+                buffer = new char[1024];
+                t_pathBuffer = buffer;
+            }
+
             var size = (uint)buffer.Length;
             if (QueryFullProcessImageNameW(handle, 0, buffer, ref size) && size > 0)
             {

@@ -20,7 +20,8 @@ public static class StartupManager
             if (enabled)
             {
                 var exePath = Environment.ProcessPath;
-                if (!string.IsNullOrWhiteSpace(exePath))
+                if (!string.IsNullOrWhiteSpace(exePath) &&
+                    !string.Equals(System.IO.Path.GetFileName(exePath), "dotnet.exe", StringComparison.OrdinalIgnoreCase))
                 {
                     key.SetValue(ValueName, $"\"{exePath}\" --minimized");
                 }

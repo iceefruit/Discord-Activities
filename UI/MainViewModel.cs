@@ -7,7 +7,7 @@ using Presence.Core;
 
 namespace Presence.UI;
 
-public sealed class MainViewModel : ObservableObject
+public sealed class MainViewModel : ObservableObject, IDisposable
 {
     private readonly ConfigStore _configStore;
     private readonly AppConfig _config;
@@ -741,5 +741,13 @@ public sealed class MainViewModel : ObservableObject
             PreviewIcon = bmp;
             PreviewFallback = string.Empty;
         }
+    }
+
+    public void Dispose()
+    {
+        _saveDebounceCts?.Cancel();
+        _saveDebounceCts?.Dispose();
+        _saveDebounceCts = null;
+        PreviewIcon = null;
     }
 }

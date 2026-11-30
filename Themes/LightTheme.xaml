@@ -24,6 +24,5 @@
     <SolidColorBrush x:Key="ScrollThumb" Color="#D4D4D8" />
     <SolidColorBrush x:Key="ScrollThumbHover" Color="#A1A1AA" />
 
-    <SolidColorBrush x:Key="LogoBadgeBg" Color="#09090B" />
-    <SolidColorBrush x:Key="LogoMarkFg" Color="#FAFAFA" />
+    <BitmapImage x:Key="AppLogoImage" UriSource="pack://application:,,,/Assets/logo-light.png" />
 </ResourceDictionary>

@@ -127,3 +127,14 @@ public record ForegroundWindowInfo(
     string Title);
 
 public record RunningAppItem(string ProcessName, string WindowTitle);
+
+public sealed record SwitchableApp(
+    string Key,
+    string DisplayName,
+    string AppName,
+    nint Hwnd,
+    int WindowPid,
+    string RuleId,
+    bool IsBrowser,
+    bool IsCli,
+    int CliPid = 0);

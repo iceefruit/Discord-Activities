@@ -6,41 +6,68 @@ namespace Presence.Core;
 public sealed class TrayIcon : IDisposable
 {
     private readonly WinForms.NotifyIcon _notifyIcon;
+    private readonly WinForms.ContextMenuStrip _menu;
     private readonly WinForms.ToolStripMenuItem _pauseItem;
+    private readonly WinForms.ToolStripMenuItem _switchItem;
+    private readonly Func<(IReadOnlyList<SwitchableApp> OpenApps, string? PinnedKey)> _getSwitchMenuState;
     private Drawing.Icon _icon;
 
     public event Action? OpenRequested;
     public event Action? TogglePauseRequested;
-    public event Action? QuitRequested;
+    public event Action? SwitchAutoRequested;
+    public event Action<SwitchableApp>? SwitchAppRequested;
+    public event Action? RestartRequested;
+    public event Action? ExitRequested;
 
-    public TrayIcon(bool isDarkTheme = true)
+    public TrayIcon(
+        bool isDarkTheme,
+        Func<(IReadOnlyList<SwitchableApp> OpenApps, string? PinnedKey)> getSwitchMenuState)
     {
+        _getSwitchMenuState = getSwitchMenuState ?? throw new ArgumentNullException(nameof(getSwitchMenuState));
         _icon = LoadTrayIcon(isDarkTheme);
 
-        var menu = new WinForms.ContextMenuStrip();
-        var openItem = new WinForms.ToolStripMenuItem("Open Presence");
-        openItem.Click += (_, _) => OpenRequested?.Invoke();
+        _menu = new WinForms.ContextMenuStrip
+        {
+            RenderMode = WinForms.ToolStripRenderMode.System,
+            ShowImageMargin = false,
+            ShowCheckMargin = false
+        };
 
         _pauseItem = new WinForms.ToolStripMenuItem("Pause");
         _pauseItem.Click += (_, _) => TogglePauseRequested?.Invoke();
 
-        var quitItem = new WinForms.ToolStripMenuItem("Quit");
-        quitItem.Click += (_, _) => QuitRequested?.Invoke();
+        _switchItem = new WinForms.ToolStripMenuItem("Switch");
+        if (_switchItem.DropDown is WinForms.ToolStripDropDownMenu dropDown)
+        {
+            dropDown.RenderMode = WinForms.ToolStripRenderMode.System;
+            dropDown.ShowImageMargin = false;
+            dropDown.ShowCheckMargin = true;
+        }
+        _switchItem.DropDownOpening += (_, _) => PopulateSwitchMenu();
 
-        menu.Items.Add(openItem);
-        menu.Items.Add(_pauseItem);
-        menu.Items.Add(new WinForms.ToolStripSeparator());
-        menu.Items.Add(quitItem);
+        var restartItem = new WinForms.ToolStripMenuItem("Restart");
+        restartItem.Click += (_, _) => RestartRequested?.Invoke();
+
+        var exitItem = new WinForms.ToolStripMenuItem("Exit");
+        exitItem.Click += (_, _) => ExitRequested?.Invoke();
+
+        _menu.Items.Add(_pauseItem);
+        _menu.Items.Add(_switchItem);
+        _menu.Items.Add(new WinForms.ToolStripSeparator());
+        _menu.Items.Add(restartItem);
+        _menu.Items.Add(exitItem);
+        _menu.Opening += (_, _) => PopulateSwitchMenu();
 
         _notifyIcon = new WinForms.NotifyIcon
         {
             Icon = _icon,
             Text = "Presence",
-            ContextMenuStrip = menu,
+            ContextMenuStrip = _menu,
             Visible = true
         };
 
         _notifyIcon.DoubleClick += (_, _) => OpenRequested?.Invoke();
+        PopulateSwitchMenu();
     }
 
     public void UpdateState(bool isPaused, string tooltip)
@@ -57,6 +84,66 @@ public sealed class TrayIcon : IDisposable
         _icon = nextIcon;
         _notifyIcon.Icon = _icon;
         previousIcon.Dispose();
+    }
+
+    private void PopulateSwitchMenu()
+    {
+        var items = _switchItem.DropDownItems;
+        while (items.Count > 0)
+        {
+            var old = items[0];
+            items.RemoveAt(0);
+            old.Dispose();
+        }
+
+        IReadOnlyList<SwitchableApp> openApps;
+        string? pinnedKey;
+        try
+        {
+            (openApps, pinnedKey) = _getSwitchMenuState();
+        }
+        catch
+        {
+            openApps = Array.Empty<SwitchableApp>();
+            pinnedKey = null;
+        }
+
+        var autoItem = new WinForms.ToolStripMenuItem("Auto")
+        {
+            Checked = string.IsNullOrEmpty(pinnedKey)
+        };
+        autoItem.Click += (_, _) => SwitchAutoRequested?.Invoke();
+        items.Add(autoItem);
+
+        items.Add(new WinForms.ToolStripSeparator());
+
+        if (openApps.Count == 0)
+        {
+            var emptyItem = new WinForms.ToolStripMenuItem("No supported apps open")
+            {
+                Enabled = false
+            };
+            items.Add(emptyItem);
+        }
+        else
+        {
+            foreach (var app in openApps)
+            {
+                var captured = app;
+                var appItem = new WinForms.ToolStripMenuItem(app.DisplayName)
+                {
+                    Checked = string.Equals(app.Key, pinnedKey, StringComparison.Ordinal)
+                };
+                appItem.Click += (_, _) => SwitchAppRequested?.Invoke(captured);
+                items.Add(appItem);
+            }
+        }
+
+        items.Add(new WinForms.ToolStripSeparator());
+
+        var customItem = new WinForms.ToolStripMenuItem("Custom");
+        customItem.Click += (_, _) => OpenRequested?.Invoke();
+        items.Add(customItem);
     }
 
     private static Drawing.Icon LoadTrayIcon(bool isDarkTheme)
@@ -88,6 +175,7 @@ public sealed class TrayIcon : IDisposable
     {
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
+        _menu.Dispose();
         _icon.Dispose();
     }
 }

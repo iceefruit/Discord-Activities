@@ -58,24 +58,13 @@
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="22"
-                                Height="22"
-                                Margin="0,0,9,0"
-                                CornerRadius="5"
-                                Background="{DynamicResource LogoBadgeBg}"
-                                VerticalAlignment="Center">
-                            <Rectangle Width="16"
-                                       Height="16"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"
-                                       RenderOptions.BitmapScalingMode="HighQuality"
-                                       Fill="{DynamicResource LogoMarkFg}">
-                                <Rectangle.OpacityMask>
-                                    <ImageBrush ImageSource="pack://application:,,,/Assets/logo.png"
-                                                Stretch="Uniform" />
-                                </Rectangle.OpacityMask>
-                            </Rectangle>
-                        </Border>
+                        <Image Width="18"
+                               Height="18"
+                               Margin="0,0,9,0"
+                               VerticalAlignment="Center"
+                               Stretch="Uniform"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               Source="{DynamicResource AppLogoImage}" />
 
                         <TextBlock Text="PRESENCE"
                                    FontSize="12"
@@ -775,24 +764,6 @@
                                                        VerticalAlignment="Center" />
                                             <CheckBox Grid.Column="1"
                                                       IsChecked="{Binding KeepLastWhenIdleOrDiscord, Mode=TwoWay}"
-                                                      Style="{StaticResource MinimalSwitch}" />
-                                        </Grid>
-                                    </Border>
-
-                                    <Border BorderBrush="{DynamicResource BorderSubtle}"
-                                            BorderThickness="0,0,0,1"
-                                            Padding="16,12">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="Minimize to system tray when closing window"
-                                                       FontSize="13"
-                                                       Foreground="{DynamicResource TextPrimary}"
-                                                       VerticalAlignment="Center" />
-                                            <CheckBox Grid.Column="1"
-                                                      IsChecked="{Binding MinimizeToTray, Mode=TwoWay}"
                                                       Style="{StaticResource MinimalSwitch}" />
                                         </Grid>
                                     </Border>
