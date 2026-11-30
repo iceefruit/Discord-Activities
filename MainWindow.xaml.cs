@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Presence.Core;
 using Presence.UI;
@@ -41,6 +42,7 @@ public partial class MainWindow : Window
 
         _vm.PropertyChanged += OnViewModelPropertyChanged;
         DataContext = _vm;
+        UpdateThemeIcon(config.DarkTheme);
 
         _elapsedTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _elapsedTimer.Tick += (_, _) => _vm.RefreshElapsed();
@@ -59,6 +61,16 @@ public partial class MainWindow : Window
     public void SetPausedUi(bool isPaused) => _vm.SetPaused(isPaused);
 
     public void UpdateSnapshot(PresenceSnapshot snapshot) => _vm.UpdateSnapshot(snapshot);
+
+    public void UpdateThemeIcon(bool isDark)
+    {
+        var uri = new Uri(
+            isDark
+                ? "pack://application:,,,/Assets/app.ico"
+                : "pack://application:,,,/Assets/app-light.ico",
+            UriKind.Absolute);
+        Icon = BitmapFrame.Create(uri);
+    }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {

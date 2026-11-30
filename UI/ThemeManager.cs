@@ -9,6 +9,8 @@ public static class ThemeManager
 
     public static bool IsDark { get; private set; } = true;
 
+    public static event Action<bool>? ThemeChanged;
+
     public static void ApplyTheme(bool isDark)
     {
         IsDark = isDark;
@@ -33,5 +35,6 @@ public static class ThemeManager
 
         var targetUri = new Uri(isDark ? DarkThemePath : LightThemePath, UriKind.Relative);
         merged.Insert(0, new ResourceDictionary { Source = targetUri });
+        ThemeChanged?.Invoke(isDark);
     }
 }

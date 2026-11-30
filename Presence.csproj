@@ -10,11 +10,21 @@
     <AssemblyName>Presence</AssemblyName>
     <RootNamespace>Presence</RootNamespace>
     <ApplicationTitle>Presence</ApplicationTitle>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\logo.png" />
+    <Resource Include="Assets\logo-light.png" />
+    <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\app-light.ico" />
+    <EmbeddedResource Include="Assets\app.ico" LogicalName="Presence.Assets.app.ico" />
+    <EmbeddedResource Include="Assets\app-light.ico" LogicalName="Presence.Assets.app-light.ico" />
   </ItemGroup>
 
 </Project>

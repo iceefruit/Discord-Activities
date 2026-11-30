@@ -58,7 +58,7 @@ public partial class App : Application
 
         _focusTracker = new ForegroundFocusTracker(hwnd => _presenceService?.RecordForegroundFocus(hwnd));
 
-        _trayIcon = new TrayIcon();
+        _trayIcon = new TrayIcon(_config.DarkTheme);
         _trayIcon.OpenRequested += () => Dispatcher.Invoke(ShowMainWindow);
         _trayIcon.TogglePauseRequested += () => Dispatcher.Invoke(TogglePause);
         _trayIcon.QuitRequested += () => Dispatcher.Invoke(QuitApplication);
@@ -71,6 +71,8 @@ public partial class App : Application
             onTogglePause: TogglePause,
             onRequestHideToTray: () => _mainWindow?.Hide(),
             onRequestQuit: QuitApplication);
+
+        ThemeManager.ThemeChanged += OnThemeChanged;
 
         _presenceService.Start();
 
@@ -140,6 +142,12 @@ public partial class App : Application
         });
     }
 
+    private void OnThemeChanged(bool isDark)
+    {
+        _trayIcon?.SetTheme(isDark);
+        _mainWindow?.UpdateThemeIcon(isDark);
+    }
+
     private void HandleConfigSaved(AppConfig updated)
     {
         _config = updated;
@@ -182,6 +190,7 @@ public partial class App : Application
         }
 
         _isQuitting = true;
+        ThemeManager.ThemeChanged -= OnThemeChanged;
         _shutdownCts?.Cancel();
         _focusTracker?.Dispose();
         _focusTracker = null;
