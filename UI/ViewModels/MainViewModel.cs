@@ -19,10 +19,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly Action<string>? _openUrl;
     private readonly Action<string>? _openFolder;
     private readonly UpdateService? _updateService;
+    private readonly SteamLibraryService? _steamLibrary;
     private readonly bool _useDebounce;
 
     private readonly List<AppRuleViewModel> _allRules = new();
+    private readonly List<SteamGameViewModel> _allSteamGames = new();
+    private readonly Dictionary<uint, SteamGameViewModel> _steamGamesById = new();
+    private HashSet<uint> _hiddenSteamAppIds = new();
     private CancellationTokenSource? _saveDebounceCts;
+    private CancellationTokenSource? _steamSearchDebounceCts;
     private bool _hasPendingSave;
 
     private PresenceSnapshot _latestSnapshot;
@@ -31,6 +36,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _selectedTab = "Apps";
     private string _searchQuery = string.Empty;
     private string _categoryFilter = "All";
+
+    private string _steamSearchQuery = string.Empty;
+    private string _steamSourceFilter = "All";
+    private SteamLibrarySnapshot _steamSnapshot = SteamLibrarySnapshot.Empty;
+    private IReadOnlyList<SteamGameViewModel> _filteredSteamGames = Array.Empty<SteamGameViewModel>();
+    private bool _isSteamScanning;
+    private uint? _activeSteamAppId;
 
     private string _statusText = "Starting";
     private bool _isConnected;
@@ -66,7 +78,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Action<string>? openFolder = null,
         bool useDebounce = true,
         UpdateService? updateService = null,
-        bool showJustUpdatedBanner = false)
+        bool showJustUpdatedBanner = false,
+        SteamLibraryService? steamLibrary = null)
     {
         _configStore = configStore;
         _config = config;
@@ -80,6 +93,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _useDebounce = useDebounce;
         _updateService = updateService;
         _showJustUpdatedBanner = showJustUpdatedBanner;
+        _steamLibrary = steamLibrary;
+        _hiddenSteamAppIds = new HashSet<uint>(_config.Steam.HiddenAppIds);
 
         _updateState = _updateService?.CurrentState ?? new UpdateState(
             UpdateStatus.Idle,
@@ -119,10 +134,26 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         DismissJustUpdatedBannerCommand = new RelayCommand(() => ShowJustUpdatedBanner = false);
         OpenReleaseNotesCommand = new RelayCommand(OpenReleaseNotes);
         RepairInstallationCommand = new RelayCommand(RepairInstallation);
+        RefreshSteamLibraryCommand = new RelayCommand(RefreshSteamLibrary);
+        OpenSteamFolderCommand = new RelayCommand(OpenSteamFolder);
 
         if (_updateService is not null)
         {
             _updateService.StateChanged += OnUpdateServiceStateChanged;
+        }
+
+        if (_steamLibrary is not null)
+        {
+            _steamLibrary.LibraryUpdated += OnSteamLibraryUpdated;
+            var currentSteam = _steamLibrary.CurrentSnapshot;
+            if (currentSteam.ScannedUtc > DateTimeOffset.MinValue)
+            {
+                ApplySteamSnapshot(currentSteam);
+            }
+            else
+            {
+                RefreshSteamLibrary();
+            }
         }
 
         RebuildRuleViewModels();
@@ -130,6 +161,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     public ObservableCollection<AppRuleViewModel> FilteredApps { get; }
+    public IReadOnlyList<SteamGameViewModel> FilteredSteamGames => _filteredSteamGames;
 
     public ICommand TogglePauseCommand { get; }
     public ICommand ToggleThemeCommand { get; }
@@ -150,6 +182,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand DismissJustUpdatedBannerCommand { get; }
     public ICommand OpenReleaseNotesCommand { get; }
     public ICommand RepairInstallationCommand { get; }
+    public ICommand RefreshSteamLibraryCommand { get; }
+    public ICommand OpenSteamFolderCommand { get; }
 
     public string SelectedTab
     {
@@ -354,6 +388,191 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             ScheduleSave();
         }
     }
+
+    public bool SteamEnabled
+    {
+        get => _config.Steam.Enabled;
+        set
+        {
+            if (_config.Steam.Enabled == value)
+            {
+                return;
+            }
+
+            _config.Steam.Enabled = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(SteamTabLabel));
+            SaveImmediate();
+        }
+    }
+
+    public string SteamTabLabel => !SteamEnabled
+        ? "Steam · Off"
+        : SteamTotalGamesCount > 0
+            ? $"Steam · {SteamTotalGamesCount:N0}"
+            : "Steam · On";
+
+    public bool SteamShowArtwork
+    {
+        get => _config.Steam.ShowGameArtwork;
+        set
+        {
+            if (_config.Steam.ShowGameArtwork == value)
+            {
+                return;
+            }
+
+            _config.Steam.ShowGameArtwork = value;
+            OnPropertyChanged();
+            SaveImmediate();
+        }
+    }
+
+    public bool SteamShowBrowsing
+    {
+        get => _config.Steam.ShowSteamBrowsing;
+        set
+        {
+            if (_config.Steam.ShowSteamBrowsing == value)
+            {
+                return;
+            }
+
+            _config.Steam.ShowSteamBrowsing = value;
+            OnPropertyChanged();
+            SaveImmediate();
+        }
+    }
+
+    public bool SteamShowLibraryCount
+    {
+        get => _config.Steam.ShowLibraryCount;
+        set
+        {
+            if (_config.Steam.ShowLibraryCount == value)
+            {
+                return;
+            }
+
+            _config.Steam.ShowLibraryCount = value;
+            OnPropertyChanged();
+            SaveImmediate();
+        }
+    }
+
+    public bool SteamIncludeLuaTools
+    {
+        get => _config.Steam.IncludeLuaTools;
+        set
+        {
+            if (_config.Steam.IncludeLuaTools == value)
+            {
+                return;
+            }
+
+            _config.Steam.IncludeLuaTools = value;
+            OnPropertyChanged();
+            SaveImmediate();
+            RefreshSteamLibrary();
+        }
+    }
+
+    public string SteamClientId
+    {
+        get => _config.Steam.ClientId;
+        set
+        {
+            var trimmed = value?.Trim() ?? string.Empty;
+            if (string.Equals(_config.Steam.ClientId, trimmed, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _config.Steam.ClientId = trimmed;
+            OnPropertyChanged();
+            ScheduleSave();
+        }
+    }
+
+    public string SteamSearchQuery
+    {
+        get => _steamSearchQuery;
+        set
+        {
+            if (!SetProperty(ref _steamSearchQuery, value))
+            {
+                return;
+            }
+
+            if (!_useDebounce)
+            {
+                ApplySteamFilter();
+                return;
+            }
+
+            _steamSearchDebounceCts?.Cancel();
+            var cts = new CancellationTokenSource();
+            _steamSearchDebounceCts = cts;
+            _ = DebounceSteamFilterAsync(cts.Token);
+        }
+    }
+
+    public string SteamSourceFilter
+    {
+        get => _steamSourceFilter;
+        set
+        {
+            if (SetProperty(ref _steamSourceFilter, value))
+            {
+                ApplySteamFilter();
+            }
+        }
+    }
+
+    public bool IsSteamScanning
+    {
+        get => _isSteamScanning;
+        private set => SetProperty(ref _isSteamScanning, value);
+    }
+
+    public int SteamTotalGamesCount => _steamSnapshot.TotalCount;
+    public string SteamTotalGamesFormatted => $"{_steamSnapshot.TotalCount:N0}";
+    public int SteamInstalledGamesCount => _steamSnapshot.InstalledCount;
+    public string SteamInstalledGamesFormatted => $"{_steamSnapshot.InstalledCount:N0}";
+    public int SteamLuaToolsGamesCount => _steamSnapshot.LuaToolsCount;
+    public string SteamLuaToolsGamesFormatted => $"{_steamSnapshot.LuaToolsCount:N0}";
+    public bool IsSteamFound => _steamSnapshot.IsSteamFound;
+    public bool HasFilteredSteamGames => _filteredSteamGames.Count > 0;
+    public string SteamSearchPlaceholder => SteamTotalGamesCount > 0
+        ? $"Search {SteamTotalGamesCount:N0} games by title or AppID..."
+        : "Search Steam games by title or AppID...";
+    public string SteamFilteredSummary => SteamTotalGamesCount > 0
+        ? $"Showing {_filteredSteamGames.Count:N0} of {SteamTotalGamesCount:N0} games"
+        : "No local Steam games loaded";
+    public string SteamPathSummary => _steamSnapshot.IsSteamFound
+        ? $"Steam: {_steamSnapshot.SteamPath}"
+        : "Steam installation not found";
+    public string SteamEmptyTitle => !IsSteamFound
+        ? "Steam installation not found"
+        : SteamTotalGamesCount == 0
+            ? "No local Steam games found"
+            : "No matching Steam games";
+    public string SteamEmptySubtitle => !IsSteamFound
+        ? "Install Steam or launch it once so Presence can locate your library."
+        : SteamTotalGamesCount == 0
+            ? "Click Refresh after installing games or adding LuaTools manifests."
+            : "Adjust your search query or source filter.";
+
+    public bool IsSteamGamePlaying =>
+        !_latestSnapshot.IsPaused &&
+        !_latestSnapshot.IsIncognitoHidden &&
+        _latestSnapshot.Activity?.RuleId is { } id &&
+        id.StartsWith("steam:", StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(id, "steam:client", StringComparison.OrdinalIgnoreCase);
+
+    public string SteamNowPlayingText => IsSteamGamePlaying && _latestSnapshot.Activity is { } act
+        ? act.AppName
+        : "Idle";
 
     public string DefaultClientId
     {
@@ -597,6 +816,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                                   string.Equals(ruleVm.Id, activeRuleId, StringComparison.OrdinalIgnoreCase);
         }
 
+        UpdateActiveSteamGameHighlight(activeRuleId);
+        OnPropertyChanged(nameof(IsSteamGamePlaying));
+        OnPropertyChanged(nameof(SteamNowPlayingText));
+
         if (snapshot.IsIncognitoHidden)
         {
             PreviewBadgeText = "PRIVATE";
@@ -614,7 +837,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             PreviewHeader = snapshot.IsPaused ? "Presence paused" : "No active app";
             PreviewDetails = snapshot.IsPaused
                 ? "Discord status updates are paused."
-                : "Switch to VS Code, Claude, Codex, Blender, or Figma to detect activity.";
+                : "Switch to VS Code, Steam, Blender, or Figma to detect activity.";
             PreviewState = string.Empty;
             PreviewElapsed = string.Empty;
             SetPreviewIcon(string.Empty, "-");
@@ -1092,6 +1315,204 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(UpdateBannerText));
     }
 
+    private async void RefreshSteamLibrary()
+    {
+        if (_steamLibrary is null || IsSteamScanning)
+        {
+            return;
+        }
+
+        IsSteamScanning = true;
+        try
+        {
+            await _steamLibrary.RefreshAsync(_config.Steam);
+        }
+        catch
+        {
+        }
+        finally
+        {
+            IsSteamScanning = false;
+        }
+    }
+
+    private void OpenSteamFolder()
+    {
+        var dir = !string.IsNullOrWhiteSpace(_steamSnapshot.SteamPath) && Directory.Exists(_steamSnapshot.SteamPath)
+            ? _steamSnapshot.SteamPath
+            : SteamLibraryService.ResolveSteamPath(_config.Steam.CustomSteamPath);
+
+        if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+        {
+            return;
+        }
+
+        if (_openFolder is not null)
+        {
+            _openFolder(dir);
+            return;
+        }
+
+        Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+    }
+
+    private void OnSteamLibraryUpdated(SteamLibrarySnapshot snapshot)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(() => ApplySteamSnapshot(snapshot));
+            return;
+        }
+
+        ApplySteamSnapshot(snapshot);
+    }
+
+    private void ApplySteamSnapshot(SteamLibrarySnapshot snapshot)
+    {
+        _steamSnapshot = snapshot;
+        _allSteamGames.Clear();
+        _steamGamesById.Clear();
+        _allSteamGames.EnsureCapacity(snapshot.Games.Count);
+
+        var activeId = ParseSteamAppId(_latestSnapshot.IsPaused || _latestSnapshot.IsIncognitoHidden
+            ? null
+            : _latestSnapshot.Activity?.RuleId);
+        _activeSteamAppId = activeId;
+
+        foreach (var game in snapshot.Games)
+        {
+            var isEnabled = !_hiddenSteamAppIds.Contains(game.AppId);
+            var vm = new SteamGameViewModel(game, isEnabled, OnSteamGameRpcToggled)
+            {
+                IsPlaying = activeId.HasValue && activeId.Value == game.AppId
+            };
+            _allSteamGames.Add(vm);
+            _steamGamesById.TryAdd(game.AppId, vm);
+        }
+
+        ApplySteamFilter();
+
+        OnPropertyChanged(nameof(SteamTotalGamesCount));
+        OnPropertyChanged(nameof(SteamTotalGamesFormatted));
+        OnPropertyChanged(nameof(SteamInstalledGamesCount));
+        OnPropertyChanged(nameof(SteamInstalledGamesFormatted));
+        OnPropertyChanged(nameof(SteamLuaToolsGamesCount));
+        OnPropertyChanged(nameof(SteamLuaToolsGamesFormatted));
+        OnPropertyChanged(nameof(IsSteamFound));
+        OnPropertyChanged(nameof(SteamTabLabel));
+        OnPropertyChanged(nameof(SteamSearchPlaceholder));
+        OnPropertyChanged(nameof(SteamPathSummary));
+        OnPropertyChanged(nameof(SteamEmptyTitle));
+        OnPropertyChanged(nameof(SteamEmptySubtitle));
+    }
+
+    private void OnSteamGameRpcToggled(uint appId, bool enabled)
+    {
+        if (enabled)
+        {
+            _hiddenSteamAppIds.Remove(appId);
+            _config.Steam.HiddenAppIds.RemoveAll(id => id == appId);
+        }
+        else if (_hiddenSteamAppIds.Add(appId))
+        {
+            _config.Steam.HiddenAppIds.Add(appId);
+        }
+
+        SaveImmediate();
+    }
+
+    private async Task DebounceSteamFilterAsync(CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(100, ct);
+            if (!ct.IsCancellationRequested)
+            {
+                ApplySteamFilter();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void ApplySteamFilter()
+    {
+        var query = _steamSearchQuery.Trim();
+        var filter = _steamSourceFilter;
+
+        var list = new List<SteamGameViewModel>(string.IsNullOrEmpty(query) && filter == "All"
+            ? _allSteamGames.Count
+            : Math.Min(256, _allSteamGames.Count));
+
+        foreach (var vm in _allSteamGames)
+        {
+            var matchesSource = filter switch
+            {
+                "Installed" => vm.IsInstalled,
+                "LuaTools" => vm.IsLuaTools,
+                "Owned" => vm.IsOwned,
+                _ => true
+            };
+
+            if (!matchesSource)
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrEmpty(query) &&
+                !vm.Name.Contains(query, StringComparison.OrdinalIgnoreCase) &&
+                !vm.AppIdText.Contains(query, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            list.Add(vm);
+        }
+
+        _filteredSteamGames = list;
+        OnPropertyChanged(nameof(FilteredSteamGames));
+        OnPropertyChanged(nameof(HasFilteredSteamGames));
+        OnPropertyChanged(nameof(SteamFilteredSummary));
+        OnPropertyChanged(nameof(SteamEmptyTitle));
+        OnPropertyChanged(nameof(SteamEmptySubtitle));
+    }
+
+    private void UpdateActiveSteamGameHighlight(string? activeRuleId)
+    {
+        var nextId = ParseSteamAppId(activeRuleId);
+        if (_activeSteamAppId == nextId)
+        {
+            return;
+        }
+
+        if (_activeSteamAppId.HasValue &&
+            _steamGamesById.TryGetValue(_activeSteamAppId.Value, out var prevVm))
+        {
+            prevVm.IsPlaying = false;
+        }
+
+        _activeSteamAppId = nextId;
+        if (nextId.HasValue &&
+            _steamGamesById.TryGetValue(nextId.Value, out var nextVm))
+        {
+            nextVm.IsPlaying = true;
+        }
+    }
+
+    private static uint? ParseSteamAppId(string? ruleId)
+    {
+        if (string.IsNullOrWhiteSpace(ruleId) ||
+            !ruleId.StartsWith("steam:", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var suffix = ruleId.AsSpan("steam:".Length);
+        return uint.TryParse(suffix, out var id) && id > 0 ? id : null;
+    }
+
     public void Dispose()
     {
         if (_updateService is not null)
@@ -1099,9 +1520,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _updateService.StateChanged -= OnUpdateServiceStateChanged;
         }
 
+        if (_steamLibrary is not null)
+        {
+            _steamLibrary.LibraryUpdated -= OnSteamLibraryUpdated;
+        }
+
+        _steamSearchDebounceCts?.Cancel();
+        _steamSearchDebounceCts?.Dispose();
+        _steamSearchDebounceCts = null;
+
         _saveDebounceCts?.Cancel();
         _saveDebounceCts?.Dispose();
         _saveDebounceCts = null;
+
+        _allSteamGames.Clear();
+        _steamGamesById.Clear();
+        _filteredSteamGames = Array.Empty<SteamGameViewModel>();
         PreviewIcon = null;
     }
 }

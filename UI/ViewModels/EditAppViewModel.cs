@@ -346,6 +346,7 @@ public sealed class EditAppViewModel : ObservableObject
                 ParserMode.Figma => ShowFileName ? "Designing Landing Page" : "Designing in Figma",
                 ParserMode.VisualStudio => ShowFileName ? "In project-alpha" : "Working in Visual Studio",
                 ParserMode.ClaudeDesktop or ParserMode.CodexDesktop => ShowFileName ? "In project-alpha" : "Active",
+                ParserMode.Spotify => ShowFileName ? "Artist - Track" : "Listening on Spotify",
                 ParserMode.CliCwd => "In project-alpha",
                 _ => ShowFileName ? "project-alpha — main.cs" : "Active"
             };

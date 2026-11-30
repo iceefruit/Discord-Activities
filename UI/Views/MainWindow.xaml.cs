@@ -32,7 +32,8 @@ public partial class MainWindow : Window
             openEditDialog: OpenEditRuleDialog,
             confirmAction: ShowConfirmDialog,
             updateService: updateService,
-            showJustUpdatedBanner: showJustUpdatedBanner);
+            showJustUpdatedBanner: showJustUpdatedBanner,
+            steamLibrary: presenceService.SteamLibrary);
 
         _vm.PropertyChanged += OnViewModelPropertyChanged;
         DataContext = _vm;

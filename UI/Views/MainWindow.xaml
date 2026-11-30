@@ -4,10 +4,10 @@
         xmlns:ui="clr-namespace:Presence.UI"
         Title="Presence"
         Icon="pack://application:,,,/Assets/app.ico"
-        Width="760"
-        Height="660"
-        MinWidth="640"
-        MinHeight="540"
+        Width="820"
+        Height="680"
+        MinWidth="680"
+        MinHeight="560"
         WindowStartupLocation="CenterScreen"
         WindowStyle="SingleBorderWindow"
         Background="{DynamicResource BgCanvas}"
@@ -370,6 +370,11 @@
                                  Style="{StaticResource SegmentRadioButton}"
                                  IsChecked="{Binding SelectedTab, Mode=TwoWay, Converter={StaticResource EqualsToBool}, ConverterParameter=Apps}" />
                     <RadioButton GroupName="MainNav"
+                                 Content="{Binding SteamTabLabel}"
+                                 Style="{StaticResource SegmentRadioButton}"
+                                 Margin="2,0,0,0"
+                                 IsChecked="{Binding SelectedTab, Mode=TwoWay, Converter={StaticResource EqualsToBool}, ConverterParameter=Steam}" />
+                    <RadioButton GroupName="MainNav"
                                  Content="{Binding BrowserTabLabel}"
                                  Style="{StaticResource SegmentRadioButton}"
                                  Margin="2,0"
@@ -581,6 +586,445 @@
                                     Content="Enable Browser"
                                     Style="{StaticResource SecondaryButton}"
                                     Command="{Binding EnableBrowserCommand}" />
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- Steam -->
+                <Grid>
+                    <Grid.Style>
+                        <Style TargetType="Grid">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedTab}" Value="Steam">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Style>
+
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Steam Header + Stats + Options -->
+                    <Border Grid.Row="0"
+                            Margin="0,0,0,10"
+                            Background="{DynamicResource BgSurface}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="14,12">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel>
+                                    <TextBlock Text="Steam &amp; Local Library"
+                                               FontSize="13.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Text="Detects running Steam games, LuaTools manifests, and your local game library."
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource TextMuted}"
+                                               Margin="0,2,0,0" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1"
+                                            Orientation="Horizontal"
+                                            VerticalAlignment="Center">
+                                    <Button Content="Folder"
+                                            Style="{StaticResource GhostButton}"
+                                            Command="{Binding OpenSteamFolderCommand}"
+                                            IsEnabled="{Binding IsSteamFound}"
+                                            Margin="0,0,4,0" />
+                                    <Button Content="Refresh"
+                                            Style="{StaticResource SecondaryButton}"
+                                            Command="{Binding RefreshSteamLibraryCommand}"
+                                            Padding="10,4"
+                                            FontSize="11.5"
+                                            Margin="0,0,10,0" />
+                                    <CheckBox IsChecked="{Binding SteamEnabled, Mode=TwoWay}"
+                                              Style="{StaticResource MinimalSwitch}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- 4-Column Stats Row -->
+                            <Grid Margin="0,11,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="1.45*" />
+                                </Grid.ColumnDefinitions>
+
+                                <Border Grid.Column="0"
+                                        Background="{DynamicResource BgElevated}"
+                                        BorderBrush="{DynamicResource BorderSubtle}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="10,7">
+                                    <StackPanel>
+                                        <TextBlock Text="TOTAL GAMES"
+                                                   FontFamily="{StaticResource MonoFont}"
+                                                   FontSize="9.5"
+                                                   Foreground="{DynamicResource TextMuted}" />
+                                        <TextBlock Text="{Binding SteamTotalGamesFormatted}"
+                                                   FontFamily="{StaticResource MonoFont}"
+                                                   FontSize="15"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimary}"
+                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Grid.Column="2"
+                                        Background="{DynamicResource BgElevated}"
+                                        BorderBrush="{DynamicResource BorderSubtle}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="10,7">
+                                    <StackPanel>
+                                        <TextBlock Text="INSTALLED"
+                                                   FontFamily="{StaticResource MonoFont}"
+                                                   FontSize="9.5"
+                                                   Foreground="{DynamicResource TextMuted}" />
+                                        <TextBlock Text="{Binding SteamInstalledGamesFormatted}"
+                                                   FontFamily="{StaticResource MonoFont}"
+                                                   FontSize="15"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimary}"
+                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Grid.Column="4"
+                                        Background="{DynamicResource BgElevated}"
+                                        BorderBrush="{DynamicResource BorderSubtle}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="10,7">
+                                    <StackPanel>
+                                        <TextBlock Text="LUATOOLS"
+                                                   FontFamily="{StaticResource MonoFont}"
+                                                   FontSize="9.5"
+                                                   Foreground="{DynamicResource TextMuted}" />
+                                        <TextBlock Text="{Binding SteamLuaToolsGamesFormatted}"
+                                                   FontFamily="{StaticResource MonoFont}"
+                                                   FontSize="15"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimary}"
+                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Grid.Column="6"
+                                        Background="{DynamicResource BgElevated}"
+                                        BorderBrush="{DynamicResource BorderSubtle}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="10,7">
+                                    <StackPanel>
+                                        <TextBlock Text="NOW PLAYING"
+                                                   FontFamily="{StaticResource MonoFont}"
+                                                   FontSize="9.5"
+                                                   Foreground="{DynamicResource TextMuted}" />
+                                        <TextBlock Text="{Binding SteamNowPlayingText}"
+                                                   FontSize="13.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimary}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Margin="0,3,0,0" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <!-- Inline Options Strip -->
+                            <WrapPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <CheckBox Content="Game artwork"
+                                          IsChecked="{Binding SteamShowArtwork, Mode=TwoWay}"
+                                          Style="{StaticResource MinimalSwitch}"
+                                          FontSize="11.5"
+                                          Margin="0,0,16,0" />
+                                <CheckBox Content="Steam browsing"
+                                          IsChecked="{Binding SteamShowBrowsing, Mode=TwoWay}"
+                                          Style="{StaticResource MinimalSwitch}"
+                                          FontSize="11.5"
+                                          Margin="0,0,16,0" />
+                                <CheckBox Content="Library count in RPC"
+                                          IsChecked="{Binding SteamShowLibraryCount, Mode=TwoWay}"
+                                          Style="{StaticResource MinimalSwitch}"
+                                          FontSize="11.5"
+                                          Margin="0,0,16,0" />
+                                <CheckBox Content="Include LuaTools"
+                                          IsChecked="{Binding SteamIncludeLuaTools, Mode=TwoWay}"
+                                          Style="{StaticResource MinimalSwitch}"
+                                          FontSize="11.5" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Search + Source Filter -->
+                    <Grid Grid.Row="1" Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBox Text="{Binding SteamSearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 ui:TextBoxAssist.Placeholder="{Binding SteamSearchPlaceholder}" />
+
+                        <Border Grid.Column="2"
+                                Background="{DynamicResource BgElevated}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="2">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton GroupName="SteamSourceFilter"
+                                             Content="All"
+                                             Style="{StaticResource SegmentRadioButton}"
+                                             Padding="9,4"
+                                             FontSize="11.5"
+                                             IsChecked="{Binding SteamSourceFilter, Mode=TwoWay, Converter={StaticResource EqualsToBool}, ConverterParameter=All}" />
+                                <RadioButton GroupName="SteamSourceFilter"
+                                             Content="Installed"
+                                             Style="{StaticResource SegmentRadioButton}"
+                                             Padding="9,4"
+                                             FontSize="11.5"
+                                             IsChecked="{Binding SteamSourceFilter, Mode=TwoWay, Converter={StaticResource EqualsToBool}, ConverterParameter=Installed}" />
+                                <RadioButton GroupName="SteamSourceFilter"
+                                             Content="LuaTools"
+                                             Style="{StaticResource SegmentRadioButton}"
+                                             Padding="9,4"
+                                             FontSize="11.5"
+                                             IsChecked="{Binding SteamSourceFilter, Mode=TwoWay, Converter={StaticResource EqualsToBool}, ConverterParameter=LuaTools}" />
+                                <RadioButton GroupName="SteamSourceFilter"
+                                             Content="Owned"
+                                             Style="{StaticResource SegmentRadioButton}"
+                                             Padding="9,4"
+                                             FontSize="11.5"
+                                             IsChecked="{Binding SteamSourceFilter, Mode=TwoWay, Converter={StaticResource EqualsToBool}, ConverterParameter=Owned}" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- Multi-Column Virtualized Steam Library Table -->
+                    <Border Grid.Row="2"
+                            Background="{DynamicResource BgSurface}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="8">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <!-- Column Header -->
+                            <Border Grid.Row="0"
+                                    Background="{DynamicResource BgElevated}"
+                                    BorderBrush="{DynamicResource BorderSubtle}"
+                                    BorderThickness="0,0,0,1"
+                                    CornerRadius="7,7,0,0"
+                                    Padding="12,7,20,7">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="50" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="84" />
+                                        <ColumnDefinition Width="112" />
+                                        <ColumnDefinition Width="58" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <TextBlock Grid.Column="0"
+                                               Text="RPC"
+                                               FontFamily="{StaticResource MonoFont}"
+                                               FontSize="10"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextMuted}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1"
+                                               Text="GAME"
+                                               FontFamily="{StaticResource MonoFont}"
+                                               FontSize="10"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextMuted}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2"
+                                               Text="APP ID"
+                                               FontFamily="{StaticResource MonoFont}"
+                                               FontSize="10"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextMuted}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="3"
+                                               Text="SOURCE"
+                                               FontFamily="{StaticResource MonoFont}"
+                                               FontSize="10"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextMuted}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="4"
+                                               Text="TYPE"
+                                               FontFamily="{StaticResource MonoFont}"
+                                               FontSize="10"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextMuted}"
+                                               HorizontalAlignment="Right"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
+
+                            <!-- Virtualized Game Rows -->
+                            <ListBox Grid.Row="1"
+                                     ItemsSource="{Binding FilteredSteamGames}"
+                                     Style="{StaticResource VirtualizedRowListBox}"
+                                     Visibility="{Binding HasFilteredSteamGames, Converter={StaticResource BoolToVis}}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="{DynamicResource BorderSubtle}"
+                                                BorderThickness="0,0,0,1"
+                                                Padding="12,8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="50" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="84" />
+                                                    <ColumnDefinition Width="112" />
+                                                    <ColumnDefinition Width="58" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <CheckBox Grid.Column="0"
+                                                          IsChecked="{Binding IsEnabledInRpc, Mode=TwoWay}"
+                                                          Style="{StaticResource MinimalSwitch}"
+                                                          HorizontalAlignment="Left"
+                                                          VerticalAlignment="Center">
+                                                    <CheckBox.LayoutTransform>
+                                                        <ScaleTransform ScaleX="0.82" ScaleY="0.82" />
+                                                    </CheckBox.LayoutTransform>
+                                                </CheckBox>
+
+                                                <StackPanel Grid.Column="1"
+                                                            VerticalAlignment="Center"
+                                                            Margin="0,0,10,0">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding Name}"
+                                                                   FontSize="12.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextPrimary}"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   MaxWidth="340"
+                                                                   VerticalAlignment="Center" />
+                                                        <Border Background="{DynamicResource AccentPrimary}"
+                                                                CornerRadius="4"
+                                                                Padding="6,1"
+                                                                Margin="7,0,0,0"
+                                                                VerticalAlignment="Center"
+                                                                Visibility="{Binding IsPlaying, Converter={StaticResource BoolToVis}}">
+                                                            <TextBlock Text="LIVE"
+                                                                       FontFamily="{StaticResource MonoFont}"
+                                                                       FontSize="9"
+                                                                       FontWeight="Bold"
+                                                                       Foreground="{DynamicResource AccentPrimaryFg}" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding SubDetail}"
+                                                               FontFamily="{StaticResource MonoFont}"
+                                                               FontSize="10.5"
+                                                               Foreground="{DynamicResource TextMuted}"
+                                                               Margin="0,2,0,0"
+                                                               Visibility="{Binding SubDetail, Converter={StaticResource StringNotEmptyToVis}}" />
+                                                </StackPanel>
+
+                                                <TextBlock Grid.Column="2"
+                                                           Text="{Binding AppIdText}"
+                                                           FontFamily="{StaticResource MonoFont}"
+                                                           FontSize="11.5"
+                                                           Foreground="{DynamicResource TextSecondary}"
+                                                           VerticalAlignment="Center" />
+
+                                                <Border Grid.Column="3"
+                                                        Background="{DynamicResource BgElevated}"
+                                                        BorderBrush="{DynamicResource BorderDefault}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="4"
+                                                        Padding="6,2"
+                                                        HorizontalAlignment="Left"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding SourceLabel}"
+                                                               FontFamily="{StaticResource MonoFont}"
+                                                               FontSize="10"
+                                                               Foreground="{DynamicResource TextSecondary}" />
+                                                </Border>
+
+                                                <TextBlock Grid.Column="4"
+                                                           Text="{Binding TypeLabel}"
+                                                           FontFamily="{StaticResource MonoFont}"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource TextMuted}"
+                                                           HorizontalAlignment="Right"
+                                                           VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <!-- Empty State -->
+                            <StackPanel Grid.Row="1"
+                                        VerticalAlignment="Center"
+                                        HorizontalAlignment="Center"
+                                        Visibility="{Binding HasFilteredSteamGames, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
+                                <TextBlock Text="{Binding SteamEmptyTitle}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimary}"
+                                           HorizontalAlignment="Center" />
+                                <TextBlock Text="{Binding SteamEmptySubtitle}"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextMuted}"
+                                           Margin="0,4,0,0"
+                                           HorizontalAlignment="Center" />
+                            </StackPanel>
+
+                            <!-- Footer Bar -->
+                            <Border Grid.Row="2"
+                                    Background="{DynamicResource BgElevated}"
+                                    BorderBrush="{DynamicResource BorderSubtle}"
+                                    BorderThickness="0,1,0,0"
+                                    CornerRadius="0,0,7,7"
+                                    Padding="12,6">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0"
+                                               Text="{Binding SteamFilteredSummary}"
+                                               FontFamily="{StaticResource MonoFont}"
+                                               FontSize="10.5"
+                                               Foreground="{DynamicResource TextSecondary}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding SteamPathSummary}"
+                                               FontFamily="{StaticResource MonoFont}"
+                                               FontSize="10.5"
+                                               Foreground="{DynamicResource TextMuted}"
+                                               VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" />
+                                </Grid>
+                            </Border>
                         </Grid>
                     </Border>
                 </Grid>
