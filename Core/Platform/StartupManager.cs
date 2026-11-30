@@ -7,7 +7,7 @@ public static class StartupManager
     private const string RunRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string ValueName = "Presence";
 
-    public static void SetEnabled(bool enabled)
+    public static void SetEnabled(bool enabled, string? targetExePath = null)
     {
         try
         {
@@ -19,7 +19,9 @@ public static class StartupManager
 
             if (enabled)
             {
-                var exePath = Environment.ProcessPath;
+                var exePath = string.IsNullOrWhiteSpace(targetExePath)
+                    ? InstallManager.GetPreferredExecutablePath()
+                    : targetExePath;
                 if (!string.IsNullOrWhiteSpace(exePath) &&
                     !string.Equals(System.IO.Path.GetFileName(exePath), "dotnet.exe", StringComparison.OrdinalIgnoreCase))
                 {

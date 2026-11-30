@@ -11,6 +11,11 @@
     <AssemblyName>Presence</AssemblyName>
     <RootNamespace>Presence</RootNamespace>
     <ApplicationTitle>Presence</ApplicationTitle>
+    <Product>Presence</Product>
+    <Version>1.2.0</Version>
+    <AssemblyVersion>1.2.0.0</AssemblyVersion>
+    <FileVersion>1.2.0.0</FileVersion>
+    <InformationalVersion>1.2.0</InformationalVersion>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>

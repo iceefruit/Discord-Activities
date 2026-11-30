@@ -9,6 +9,7 @@ public sealed class TrayIcon : IDisposable
     private readonly WinForms.ContextMenuStrip _menu;
     private readonly WinForms.ToolStripMenuItem _pauseItem;
     private readonly WinForms.ToolStripMenuItem _switchItem;
+    private readonly WinForms.ToolStripMenuItem _updateItem;
     private readonly Func<(IReadOnlyList<SwitchableApp> OpenApps, string? PinnedKey)> _getSwitchMenuState;
     private Drawing.Icon _icon;
 
@@ -16,6 +17,7 @@ public sealed class TrayIcon : IDisposable
     public event Action? TogglePauseRequested;
     public event Action? SwitchAutoRequested;
     public event Action<SwitchableApp>? SwitchAppRequested;
+    public event Action? CheckForUpdatesRequested;
     public event Action? RestartRequested;
     public event Action? ExitRequested;
 
@@ -45,6 +47,9 @@ public sealed class TrayIcon : IDisposable
         }
         _switchItem.DropDownOpening += (_, _) => PopulateSwitchMenu();
 
+        _updateItem = new WinForms.ToolStripMenuItem("Check for Updates");
+        _updateItem.Click += (_, _) => CheckForUpdatesRequested?.Invoke();
+
         var restartItem = new WinForms.ToolStripMenuItem("Restart");
         restartItem.Click += (_, _) => RestartRequested?.Invoke();
 
@@ -54,6 +59,7 @@ public sealed class TrayIcon : IDisposable
         _menu.Items.Add(_pauseItem);
         _menu.Items.Add(_switchItem);
         _menu.Items.Add(new WinForms.ToolStripSeparator());
+        _menu.Items.Add(_updateItem);
         _menu.Items.Add(restartItem);
         _menu.Items.Add(exitItem);
         _menu.Opening += (_, _) => PopulateSwitchMenu();
@@ -84,6 +90,24 @@ public sealed class TrayIcon : IDisposable
         _icon = nextIcon;
         _notifyIcon.Icon = _icon;
         previousIcon.Dispose();
+    }
+
+    public void SetUpdateAvailable(string? versionTag)
+    {
+        _updateItem.Text = string.IsNullOrWhiteSpace(versionTag)
+            ? "Check for Updates"
+            : $"Update to {versionTag}";
+    }
+
+    public void ShowNotification(string title, string message)
+    {
+        try
+        {
+            _notifyIcon.ShowBalloonTip(3500, title, message, WinForms.ToolTipIcon.None);
+        }
+        catch
+        {
+        }
     }
 
     private void PopulateSwitchMenu()

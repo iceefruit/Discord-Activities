@@ -17,7 +17,9 @@ public partial class MainWindow : Window
         AppConfig config,
         PresenceService presenceService,
         Action<AppConfig> onConfigSaved,
-        Action onTogglePause)
+        Action onTogglePause,
+        UpdateService? updateService = null,
+        bool showJustUpdatedBanner = false)
     {
         InitializeComponent();
 
@@ -28,7 +30,9 @@ public partial class MainWindow : Window
             onConfigSaved,
             onTogglePause,
             openEditDialog: OpenEditRuleDialog,
-            confirmAction: ShowConfirmDialog);
+            confirmAction: ShowConfirmDialog,
+            updateService: updateService,
+            showJustUpdatedBanner: showJustUpdatedBanner);
 
         _vm.PropertyChanged += OnViewModelPropertyChanged;
         DataContext = _vm;
@@ -45,6 +49,8 @@ public partial class MainWindow : Window
         WindowChromeHelper.ApplyNativeCorners(this);
         WindowChromeHelper.ApplyOpacity(this, _vm.WindowOpacityValue);
     }
+
+    public void SelectTab(string tabName) => _vm.SelectedTab = tabName;
 
     public void SetPausedUi(bool isPaused) => _vm.SetPaused(isPaused);
 

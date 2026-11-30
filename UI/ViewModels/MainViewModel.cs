@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
+using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using Presence.Core;
@@ -17,6 +18,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly Func<string, string, string, bool>? _confirmAction;
     private readonly Action<string>? _openUrl;
     private readonly Action<string>? _openFolder;
+    private readonly UpdateService? _updateService;
     private readonly bool _useDebounce;
 
     private readonly List<AppRuleViewModel> _allRules = new();
@@ -44,6 +46,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private double _pollIntervalSeconds;
     private double _windowOpacityPercent;
 
+    private UpdateState _updateState;
+    private bool _updateBannerDismissed;
+    private bool _showJustUpdatedBanner;
+    private bool _isRepairing;
+    private string _repairStatusText = string.Empty;
+    private string _repairDetailText = string.Empty;
+    private double _repairProgressPercent;
+
     public MainViewModel(
         ConfigStore configStore,
         AppConfig config,
@@ -54,7 +64,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Func<string, string, string, bool>? confirmAction = null,
         Action<string>? openUrl = null,
         Action<string>? openFolder = null,
-        bool useDebounce = true)
+        bool useDebounce = true,
+        UpdateService? updateService = null,
+        bool showJustUpdatedBanner = false)
     {
         _configStore = configStore;
         _config = config;
@@ -66,6 +78,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _openUrl = openUrl;
         _openFolder = openFolder;
         _useDebounce = useDebounce;
+        _updateService = updateService;
+        _showJustUpdatedBanner = showJustUpdatedBanner;
+
+        _updateState = _updateService?.CurrentState ?? new UpdateState(
+            UpdateStatus.Idle,
+            InstallManager.CurrentVersion,
+            null,
+            $"Presence {InstallManager.CurrentVersionTag}",
+            string.Empty,
+            0,
+            false,
+            _config.LastUpdateCheckUtc,
+            false);
 
         _defaultClientId = _config.DefaultClientId;
         _pollIntervalSeconds = Math.Clamp(_config.PollIntervalMs / 1000.0, 1.0, 10.0);
@@ -87,6 +112,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OpenConfigFolderCommand = new RelayCommand(OpenConfigFolder);
         OpenExtensionFolderCommand = new RelayCommand(OpenExtensionFolder);
         ResetDefaultsCommand = new RelayCommand(ResetDefaults);
+        CheckForUpdatesCommand = new RelayCommand(CheckForUpdates);
+        InstallUpdateCommand = new RelayCommand(InstallUpdate);
+        CancelUpdateCommand = new RelayCommand(CancelUpdate);
+        DismissUpdateBannerCommand = new RelayCommand(DismissUpdateBanner);
+        DismissJustUpdatedBannerCommand = new RelayCommand(() => ShowJustUpdatedBanner = false);
+        OpenReleaseNotesCommand = new RelayCommand(OpenReleaseNotes);
+        RepairInstallationCommand = new RelayCommand(RepairInstallation);
+
+        if (_updateService is not null)
+        {
+            _updateService.StateChanged += OnUpdateServiceStateChanged;
+        }
 
         RebuildRuleViewModels();
         UpdateSnapshot(initialSnapshot);
@@ -106,6 +143,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand OpenConfigFolderCommand { get; }
     public ICommand OpenExtensionFolderCommand { get; }
     public ICommand ResetDefaultsCommand { get; }
+    public ICommand CheckForUpdatesCommand { get; }
+    public ICommand InstallUpdateCommand { get; }
+    public ICommand CancelUpdateCommand { get; }
+    public ICommand DismissUpdateBannerCommand { get; }
+    public ICommand DismissJustUpdatedBannerCommand { get; }
+    public ICommand OpenReleaseNotesCommand { get; }
+    public ICommand RepairInstallationCommand { get; }
 
     public string SelectedTab
     {
@@ -425,6 +469,108 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     public string ThemeToggleToolTip => IsDarkTheme ? "Switch to light mode" : "Switch to dark mode";
+
+    public bool AutoUpdate
+    {
+        get => _config.AutoUpdate;
+        set
+        {
+            if (_config.AutoUpdate == value)
+            {
+                return;
+            }
+
+            _config.AutoUpdate = value;
+            if (value)
+            {
+                _config.SkippedUpdateVersion = string.Empty;
+            }
+            OnPropertyChanged();
+            SaveImmediate();
+            _updateService?.SetAutoUpdate(value);
+        }
+    }
+
+    public string CurrentVersionLabel => InstallManager.CurrentVersionTag;
+
+    public string UpdateStatusText => _isRepairing
+        ? _repairStatusText
+        : string.IsNullOrEmpty(_repairStatusText)
+            ? _updateState.StatusMessage
+            : _repairStatusText;
+
+    public string UpdateDetailText => _isRepairing
+        ? _repairDetailText
+        : string.IsNullOrEmpty(_repairDetailText)
+            ? _updateState.DetailMessage
+            : _repairDetailText;
+
+    public double UpdateProgressPercent => _isRepairing ? _repairProgressPercent : _updateState.ProgressPercent;
+
+    public bool IsUpdateProgressVisible =>
+        _isRepairing ||
+        _updateState.Status is UpdateStatus.Checking or UpdateStatus.Downloading or UpdateStatus.Installing;
+
+    public bool IsUpdateIndeterminate => !_isRepairing && _updateState.IsIndeterminate;
+
+    public bool IsDownloadingUpdate =>
+        _updateState.Status is UpdateStatus.Downloading or UpdateStatus.Installing;
+
+    public bool HasUpdateAvailable =>
+        !_isRepairing &&
+        _updateState.Status == UpdateStatus.UpdateAvailable &&
+        _updateState.AvailableRelease is not null;
+
+    public bool CanCheckUpdates =>
+        !_isRepairing &&
+        _updateState.Status is not (UpdateStatus.Checking or UpdateStatus.Downloading or UpdateStatus.Installing);
+
+    public bool CanCancelUpdate => _updateState.CanCancel;
+
+    public string AvailableUpdateVersion => _updateState.AvailableRelease?.TagName ?? string.Empty;
+
+    public string AvailableUpdateNotes => _updateState.AvailableRelease?.ReleaseNotes ?? string.Empty;
+
+    public bool HasAvailableUpdateNotes =>
+        _updateState.AvailableRelease is not null &&
+        !string.IsNullOrWhiteSpace(_updateState.AvailableRelease.ReleaseNotes);
+
+    public bool ShowUpdateBanner
+    {
+        get
+        {
+            if (_updateState.Status is UpdateStatus.Downloading or UpdateStatus.Installing)
+            {
+                return true;
+            }
+
+            if (_updateState.Status == UpdateStatus.UpdateAvailable &&
+                _updateState.AvailableRelease is { } release &&
+                !_updateBannerDismissed &&
+                !string.Equals(_config.SkippedUpdateVersion, release.TagName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            return false;
+        }
+    }
+
+    public string UpdateBannerText => _updateState.Status switch
+    {
+        UpdateStatus.Downloading => $"Downloading Presence {AvailableUpdateVersion} — {_updateState.DetailMessage}",
+        UpdateStatus.Installing => $"Installing Presence {AvailableUpdateVersion}...",
+        UpdateStatus.UpdateAvailable => $"Presence {AvailableUpdateVersion} is available to install.",
+        _ => string.Empty
+    };
+
+    public bool ShowJustUpdatedBanner
+    {
+        get => _showJustUpdatedBanner;
+        private set => SetProperty(ref _showJustUpdatedBanner, value);
+    }
+
+    public string JustUpdatedBannerText => $"Updated to Presence {InstallManager.CurrentVersionTag}.";
 
     public void SetPaused(bool isPaused)
     {
@@ -811,8 +957,148 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void CheckForUpdates()
+    {
+        if (_updateService is null)
+        {
+            return;
+        }
+
+        _repairStatusText = string.Empty;
+        _repairDetailText = string.Empty;
+        _updateBannerDismissed = false;
+        _ = _updateService.CheckForUpdatesAsync(userInitiated: true);
+    }
+
+    private void InstallUpdate()
+    {
+        if (_updateService is null)
+        {
+            return;
+        }
+
+        _repairStatusText = string.Empty;
+        _repairDetailText = string.Empty;
+        _updateBannerDismissed = false;
+        _ = _updateService.DownloadAndPrepareUpdateAsync();
+    }
+
+    private void CancelUpdate() => _updateService?.CancelDownload();
+
+    private void DismissUpdateBanner()
+    {
+        _updateBannerDismissed = true;
+        if (_updateState.AvailableRelease is { } release && !AutoUpdate)
+        {
+            _config.SkippedUpdateVersion = release.TagName;
+            SaveImmediate();
+        }
+        OnPropertyChanged(nameof(ShowUpdateBanner));
+    }
+
+    private void OpenReleaseNotes()
+    {
+        var url = _updateState.AvailableRelease?.HtmlUrl ?? UpdateService.ReleasesPageUrl;
+        if (_openUrl is not null)
+        {
+            _openUrl(url);
+            return;
+        }
+
+        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+    }
+
+    private async void RepairInstallation()
+    {
+        if (_isRepairing)
+        {
+            return;
+        }
+
+        _isRepairing = true;
+        _repairStatusText = "Repairing installation...";
+        _repairDetailText = "Checking application files...";
+        _repairProgressPercent = 15;
+        NotifyUpdateProperties();
+
+        try
+        {
+            var progress = new Progress<InstallProgress>(p =>
+            {
+                _repairStatusText = p.Stage;
+                _repairDetailText = p.Detail;
+                _repairProgressPercent = p.Percent;
+                NotifyUpdateProperties();
+            });
+
+            var sha = await Task.Run(() => InstallManager.RepairInPlaceAsync(_config, progress));
+            _repairStatusText = "Installation verified and repaired";
+            _repairDetailText = $"{InstallManager.CurrentVersionTag} · SHA-256 {sha[..12]}";
+            _repairProgressPercent = 100;
+        }
+        catch (Exception ex)
+        {
+            _repairStatusText = "Repair failed";
+            _repairDetailText = ex.Message;
+        }
+        finally
+        {
+            _isRepairing = false;
+            NotifyUpdateProperties();
+        }
+    }
+
+    private void OnUpdateServiceStateChanged(UpdateState state)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(() => ApplyUpdateState(state));
+            return;
+        }
+
+        ApplyUpdateState(state);
+    }
+
+    private void ApplyUpdateState(UpdateState state)
+    {
+        _repairStatusText = string.Empty;
+        _repairDetailText = string.Empty;
+        if (state.Status == UpdateStatus.UpdateAvailable &&
+            !string.Equals(state.AvailableRelease?.TagName, _updateState.AvailableRelease?.TagName, StringComparison.OrdinalIgnoreCase))
+        {
+            _updateBannerDismissed = false;
+        }
+
+        _updateState = state;
+        NotifyUpdateProperties();
+    }
+
+    private void NotifyUpdateProperties()
+    {
+        OnPropertyChanged(nameof(UpdateStatusText));
+        OnPropertyChanged(nameof(UpdateDetailText));
+        OnPropertyChanged(nameof(UpdateProgressPercent));
+        OnPropertyChanged(nameof(IsUpdateProgressVisible));
+        OnPropertyChanged(nameof(IsUpdateIndeterminate));
+        OnPropertyChanged(nameof(IsDownloadingUpdate));
+        OnPropertyChanged(nameof(HasUpdateAvailable));
+        OnPropertyChanged(nameof(CanCheckUpdates));
+        OnPropertyChanged(nameof(CanCancelUpdate));
+        OnPropertyChanged(nameof(AvailableUpdateVersion));
+        OnPropertyChanged(nameof(AvailableUpdateNotes));
+        OnPropertyChanged(nameof(HasAvailableUpdateNotes));
+        OnPropertyChanged(nameof(ShowUpdateBanner));
+        OnPropertyChanged(nameof(UpdateBannerText));
+    }
+
     public void Dispose()
     {
+        if (_updateService is not null)
+        {
+            _updateService.StateChanged -= OnUpdateServiceStateChanged;
+        }
+
         _saveDebounceCts?.Cancel();
         _saveDebounceCts?.Dispose();
         _saveDebounceCts = null;

@@ -118,6 +118,8 @@ public class ConfigStore
 
             config.Browser ??= new BrowserSettings();
             config.Apps ??= new List<AppRule>();
+            config.SkippedUpdateVersion ??= string.Empty;
+            config.LastInstalledVersion ??= string.Empty;
             config.PollIntervalMs = Math.Clamp(config.PollIntervalMs, 1000, 15000);
             config.WindowOpacity = config.WindowOpacity <= 0 ? 1.0 : Math.Clamp(config.WindowOpacity, 0.70, 1.0);
 

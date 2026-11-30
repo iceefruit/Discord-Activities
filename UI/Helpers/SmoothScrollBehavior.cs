@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -133,13 +134,17 @@ public static class SmoothScrollBehavior
     {
         private readonly ScrollViewer _scrollViewer;
         private readonly SmoothScrollController _controller = new();
+        private readonly DragStartedEventHandler _onThumbDragStarted;
         private bool _isRenderingHooked;
-        private bool _isApplyingOffset;
+        private bool _hasPendingOffset;
+        private double _pendingOffset;
         private long _lastTimestamp;
+        private TimeSpan _lastRenderingTime = TimeSpan.MinValue;
 
         public ScrollSession(ScrollViewer scrollViewer)
         {
             _scrollViewer = scrollViewer;
+            _onThumbDragStarted = OnThumbDragStarted;
         }
 
         public void Attach()
@@ -148,15 +153,18 @@ public static class SmoothScrollBehavior
             _scrollViewer.ScrollChanged += OnScrollChanged;
             _scrollViewer.Unloaded += OnUnloaded;
             _scrollViewer.IsVisibleChanged += OnIsVisibleChanged;
+            _scrollViewer.AddHandler(Thumb.DragStartedEvent, _onThumbDragStarted);
         }
 
         public void Detach()
         {
             StopAnimation();
+            _hasPendingOffset = false;
             _scrollViewer.PreviewMouseWheel -= OnPreviewMouseWheel;
             _scrollViewer.ScrollChanged -= OnScrollChanged;
             _scrollViewer.Unloaded -= OnUnloaded;
             _scrollViewer.IsVisibleChanged -= OnIsVisibleChanged;
+            _scrollViewer.RemoveHandler(Thumb.DragStartedEvent, _onThumbDragStarted);
         }
 
         private void OnPreviewMouseWheel(object sender, MouseWheelEventArgs e)
@@ -176,12 +184,44 @@ public static class SmoothScrollBehavior
             }
         }
 
+        private void OnThumbDragStarted(object sender, DragStartedEventArgs e)
+        {
+            if (e.OriginalSource is not DependencyObject current)
+            {
+                return;
+            }
+
+            while (current is not null && !ReferenceEquals(current, _scrollViewer))
+            {
+                if (current is ScrollBar)
+                {
+                    _hasPendingOffset = false;
+                    _controller.SyncExternalOffset(_scrollViewer.VerticalOffset);
+                    StopAnimation();
+                    return;
+                }
+
+                current = VisualTreeHelper.GetParent(current);
+            }
+        }
+
         private void OnRendering(object? sender, EventArgs e)
         {
             if (!_scrollViewer.IsVisible || _scrollViewer.ScrollableHeight <= 0)
             {
+                _hasPendingOffset = false;
                 StopAnimation();
                 return;
+            }
+
+            if (e is RenderingEventArgs renderingArgs)
+            {
+                if (renderingArgs.RenderingTime == _lastRenderingTime)
+                {
+                    return;
+                }
+
+                _lastRenderingTime = renderingArgs.RenderingTime;
             }
 
             var now = Stopwatch.GetTimestamp();
@@ -189,15 +229,9 @@ public static class SmoothScrollBehavior
             _lastTimestamp = now;
 
             var next = _controller.Step(dt, _scrollViewer.ScrollableHeight);
-            _isApplyingOffset = true;
-            try
-            {
-                _scrollViewer.ScrollToVerticalOffset(next);
-            }
-            finally
-            {
-                _isApplyingOffset = false;
-            }
+            _hasPendingOffset = true;
+            _pendingOffset = next;
+            _scrollViewer.ScrollToVerticalOffset(next);
 
             if (!_controller.IsAnimating)
             {
@@ -207,27 +241,42 @@ public static class SmoothScrollBehavior
 
         private void OnScrollChanged(object sender, ScrollChangedEventArgs e)
         {
-            if (_isApplyingOffset)
+            if (Math.Abs(e.ExtentHeightChange) > 0.001 ||
+                Math.Abs(e.ViewportHeightChange) > 0.001)
+            {
+                _hasPendingOffset = false;
+                _controller.SyncExternalOffset(_scrollViewer.VerticalOffset);
+                StopAnimation();
+                return;
+            }
+
+            if (Math.Abs(e.VerticalChange) <= 0.001)
             {
                 return;
             }
 
-            if (Math.Abs(e.VerticalChange) > 0.001 ||
-                Math.Abs(e.ExtentHeightChange) > 0.001 ||
-                Math.Abs(e.ViewportHeightChange) > 0.001)
+            if (_hasPendingOffset && Math.Abs(e.VerticalOffset - _pendingOffset) <= 0.75)
             {
-                _controller.SyncExternalOffset(_scrollViewer.VerticalOffset);
-                StopAnimation();
+                _hasPendingOffset = false;
+                return;
             }
+
+            _hasPendingOffset = false;
+            _controller.SyncExternalOffset(_scrollViewer.VerticalOffset);
+            StopAnimation();
         }
 
-        private void OnUnloaded(object sender, RoutedEventArgs e) =>
+        private void OnUnloaded(object sender, RoutedEventArgs e)
+        {
+            _hasPendingOffset = false;
             StopAnimation();
+        }
 
         private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
             if (!_scrollViewer.IsVisible)
             {
+                _hasPendingOffset = false;
                 StopAnimation();
             }
         }
@@ -240,6 +289,7 @@ public static class SmoothScrollBehavior
             }
 
             _lastTimestamp = Stopwatch.GetTimestamp();
+            _lastRenderingTime = TimeSpan.MinValue;
             CompositionTarget.Rendering += OnRendering;
             _isRenderingHooked = true;
         }
@@ -253,6 +303,7 @@ public static class SmoothScrollBehavior
 
             CompositionTarget.Rendering -= OnRendering;
             _isRenderingHooked = false;
+            _lastRenderingTime = TimeSpan.MinValue;
         }
     }
 }

@@ -93,6 +93,10 @@ public class AppConfig
     public bool KeepLastWhenIdleOrDiscord { get; set; } = true;
     public bool DarkTheme { get; set; } = true;
     public double WindowOpacity { get; set; } = 1.0;
+    public bool AutoUpdate { get; set; } = true;
+    public string SkippedUpdateVersion { get; set; } = string.Empty;
+    public string LastInstalledVersion { get; set; } = string.Empty;
+    public DateTimeOffset? LastUpdateCheckUtc { get; set; }
     public BrowserSettings Browser { get; set; } = new();
     public List<AppRule> Apps { get; set; } = [];
 }

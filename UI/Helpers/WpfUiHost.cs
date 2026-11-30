@@ -15,16 +15,53 @@ internal sealed class WpfUiHost
     private Action<bool>? _onThemeChanged;
     private Action<bool>? _themeChangedHandler;
 
+    public bool IsWindowOpen => _mainWindow is not null && _mainWindow.IsVisible;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void EnsureThemeResourcesInitialized(bool isDarkTheme)
+    {
+        Application.ResourceAssembly ??= typeof(WpfUiHost).Assembly;
+
+        var app = Application.Current;
+        if (app is null)
+        {
+            app = new Application
+            {
+                ShutdownMode = ShutdownMode.OnExplicitShutdown
+            };
+        }
+        else
+        {
+            app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        }
+
+        app.DispatcherUnhandledException -= OnDispatcherUnhandledException;
+        app.DispatcherUnhandledException += OnDispatcherUnhandledException;
+
+        var merged = app.Resources.MergedDictionaries;
+        var hasControls = merged.Any(d =>
+            d.Source?.OriginalString?.EndsWith("UI/Themes/Controls.xaml", StringComparison.OrdinalIgnoreCase) == true);
+        if (!hasControls)
+        {
+            merged.Add(new ResourceDictionary { Source = new Uri(ControlsThemePath, UriKind.Relative) });
+        }
+
+        ThemeManager.ApplyTheme(isDarkTheme);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     public void ShowWindow(
         ConfigStore configStore,
         AppConfig config,
         PresenceService presenceService,
+        UpdateService updateService,
         bool isPaused,
+        bool showJustUpdatedBanner,
         Action<AppConfig> onConfigSaved,
         Action onTogglePause,
         Action<bool> onThemeChanged,
-        Action onWindowClosed)
+        Action onWindowClosed,
+        string? initialTab = null)
     {
         EnsureApplicationInitialized(config.DarkTheme, onThemeChanged);
 
@@ -35,7 +72,9 @@ internal sealed class WpfUiHost
                 config,
                 presenceService,
                 onConfigSaved,
-                onTogglePause);
+                onTogglePause,
+                updateService,
+                showJustUpdatedBanner);
 
             _mainWindow.SetPausedUi(isPaused);
             ElementHost.EnableModelessKeyboardInterop(_mainWindow);
@@ -58,6 +97,11 @@ internal sealed class WpfUiHost
             {
                 _mainWindow.WindowState = WindowState.Normal;
             }
+        }
+
+        if (!string.IsNullOrWhiteSpace(initialTab))
+        {
+            _mainWindow.SelectTab(initialTab);
         }
 
         _mainWindow.Activate();
@@ -108,33 +152,7 @@ internal sealed class WpfUiHost
             return;
         }
 
-        Application.ResourceAssembly ??= typeof(WpfUiHost).Assembly;
-
-        var app = Application.Current;
-        if (app is null)
-        {
-            app = new Application
-            {
-                ShutdownMode = ShutdownMode.OnExplicitShutdown
-            };
-        }
-        else
-        {
-            app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        }
-
-        app.DispatcherUnhandledException -= OnDispatcherUnhandledException;
-        app.DispatcherUnhandledException += OnDispatcherUnhandledException;
-
-        var merged = app.Resources.MergedDictionaries;
-        var hasControls = merged.Any(d =>
-            d.Source?.OriginalString?.EndsWith("UI/Themes/Controls.xaml", StringComparison.OrdinalIgnoreCase) == true);
-        if (!hasControls)
-        {
-            merged.Add(new ResourceDictionary { Source = new Uri(ControlsThemePath, UriKind.Relative) });
-        }
-
-        ThemeManager.ApplyTheme(isDarkTheme);
+        EnsureThemeResourcesInitialized(isDarkTheme);
 
         _themeChangedHandler = isDark =>
         {

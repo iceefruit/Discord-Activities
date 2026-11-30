@@ -1,78 +1,337 @@
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using Presence.Core;
 using Presence.UI;
 using WinForms = System.Windows.Forms;
+using WpfApp = System.Windows.Application;
 
 namespace Presence;
 
 internal static class Program
 {
-    private const string MutexName = @"Local\PresenceDiscordRpcSingleInstance";
-    private const string ShowEventName = @"Local\PresenceDiscordRpcShowEvent";
-
     [STAThread]
     private static void Main(string[] args)
     {
         AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
         WinForms.Application.ThreadException += OnThreadException;
+        WinForms.Application.SetHighDpiMode(WinForms.HighDpiMode.PerMonitorV2);
 
-        WaitForPreviousProcessIfRequested(args);
+        var minimizedOnly = HasArg(args, "--minimized");
+        var forceOpen = HasArg(args, "--open");
+        var waitPid = ParseWaitPid(args);
+        var applyUpdateTarget = GetArgValue(args, "--apply-update");
+        var cleanupUpdatePath = GetArgValue(args, "--cleanup-update");
 
-        using var singleInstanceMutex = new Mutex(true, MutexName, out var createdNew);
+        if (!string.IsNullOrWhiteSpace(applyUpdateTarget))
+        {
+            RunApplyUpdateFlow(applyUpdateTarget, waitPid, openAfter: !minimizedOnly || forceOpen);
+            return;
+        }
+
+        if (InstallManager.ShouldRunInstallerFlow(args))
+        {
+            RunDownloadedExeInstallerFlow();
+            return;
+        }
+
+        WaitForPreviousProcessIfRequested(waitPid);
+
+        if (!string.IsNullOrWhiteSpace(cleanupUpdatePath))
+        {
+            _ = Task.Run(() => InstallManager.CleanupTempUpdateFileAsync(cleanupUpdatePath));
+        }
+
+        using var singleInstanceMutex = new Mutex(true, InstallManager.SingleInstanceMutexName, out var createdNew);
         if (!createdNew)
         {
-            var minimizedOnly = args.Any(arg =>
-                string.Equals(arg, "--minimized", StringComparison.OrdinalIgnoreCase));
-            if (!minimizedOnly)
+            if (!minimizedOnly || forceOpen)
             {
-                SignalExistingInstance();
+                InstallManager.SignalRunningInstanceToShow();
             }
 
             return;
         }
 
-        WinForms.Application.SetHighDpiMode(WinForms.HighDpiMode.PerMonitorV2);
-        WinForms.Application.Run(new TrayAppHost(singleInstanceMutex, ShowEventName));
+        var startMinimized = minimizedOnly && !forceOpen;
+        WinForms.Application.Run(new TrayAppHost(singleInstanceMutex, startMinimized));
     }
 
-    private static void WaitForPreviousProcessIfRequested(string[] args)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void RunApplyUpdateFlow(string targetExePath, int? waitPid, bool openAfter)
     {
-        for (var i = 0; i < args.Length - 1; i++)
+        var isDark = ReadSavedDarkTheme();
+        WpfUiHost.EnsureThemeResourcesInitialized(isDark);
+
+        try
         {
-            if (!string.Equals(args[i], "--wait-pid", StringComparison.OrdinalIgnoreCase))
+            var sourceExe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(sourceExe) || !File.Exists(sourceExe))
             {
-                continue;
+                return;
             }
 
-            if (int.TryParse(args[i + 1], out var pid) && pid > 0)
-            {
-                try
-                {
-                    using var proc = Process.GetProcessById(pid);
-                    proc.WaitForExit(3000);
-                }
-                catch
-                {
-                }
-            }
-
-            break;
+            RunProgressInstallDialog(
+                title: "Updating Presence",
+                versionTag: InstallManager.CurrentVersionTag,
+                isDarkTheme: isDark,
+                sourceExePath: sourceExe,
+                targetExePath: targetExePath,
+                targetVersion: InstallManager.CurrentVersion,
+                waitPid: waitPid,
+                openAfter: openAfter,
+                cleanupSelfAfterLaunch: true);
+        }
+        finally
+        {
+            WpfApp.Current?.Shutdown();
         }
     }
 
-    private static void SignalExistingInstance()
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void RunDownloadedExeInstallerFlow()
+    {
+        var isDark = ReadSavedDarkTheme();
+        WpfUiHost.EnsureThemeResourcesInitialized(isDark);
+
+        try
+        {
+            var sourceExe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(sourceExe) || !File.Exists(sourceExe))
+            {
+                return;
+            }
+
+            var installed = InstallManager.GetInstalledVersion();
+            var incoming = InstallManager.CurrentVersion;
+
+            if (installed is null || incoming > installed)
+            {
+                var title = installed is null
+                    ? "Installing Presence"
+                    : $"Updating Presence ({InstallManager.FormatVersionTag(installed)} → {InstallManager.CurrentVersionTag})";
+
+                RunProgressInstallDialog(
+                    title: title,
+                    versionTag: InstallManager.CurrentVersionTag,
+                    isDarkTheme: isDark,
+                    sourceExePath: sourceExe,
+                    targetExePath: InstallManager.InstalledExePath,
+                    targetVersion: incoming,
+                    waitPid: null,
+                    openAfter: true,
+                    cleanupSelfAfterLaunch: false);
+                return;
+            }
+
+            if (incoming == installed)
+            {
+                var prompt = new InstallPromptDialog(
+                    title: $"Presence {InstallManager.CurrentVersionTag} is already installed",
+                    message: $"Presence {InstallManager.CurrentVersionTag} is already installed on this computer.\n\nWould you like to repair the installed files or open the app?",
+                    primaryLabel: "Repair Files",
+                    secondaryLabel: "Open App",
+                    cancelLabel: "Cancel",
+                    versionBadge: InstallManager.CurrentVersionTag,
+                    isDarkTheme: isDark);
+
+                prompt.ShowDialog();
+
+                if (prompt.Result == InstallPromptResult.Primary)
+                {
+                    RunProgressInstallDialog(
+                        title: "Repairing Presence",
+                        versionTag: InstallManager.CurrentVersionTag,
+                        isDarkTheme: isDark,
+                        sourceExePath: sourceExe,
+                        targetExePath: InstallManager.InstalledExePath,
+                        targetVersion: incoming,
+                        waitPid: null,
+                        openAfter: true,
+                        cleanupSelfAfterLaunch: false);
+                }
+                else if (prompt.Result == InstallPromptResult.Secondary)
+                {
+                    OpenInstalledApp();
+                }
+
+                return;
+            }
+
+            var installedTag = InstallManager.FormatVersionTag(installed);
+            var olderError = new InstallPromptDialog(
+                title: "Older version cannot be installed",
+                message: $"You opened Presence {InstallManager.CurrentVersionTag}, which is older than your installed version ({installedTag}).\n\nInstalling an older version is blocked to protect your settings and app files.",
+                primaryLabel: $"Open Installed {installedTag}",
+                secondaryLabel: null,
+                cancelLabel: "Close",
+                versionBadge: InstallManager.CurrentVersionTag,
+                isDarkTheme: isDark);
+
+            olderError.ShowDialog();
+            if (olderError.Result == InstallPromptResult.Primary)
+            {
+                OpenInstalledApp();
+            }
+        }
+        finally
+        {
+            WpfApp.Current?.Shutdown();
+        }
+    }
+
+    private static void RunProgressInstallDialog(
+        string title,
+        string versionTag,
+        bool isDarkTheme,
+        string sourceExePath,
+        string targetExePath,
+        Version targetVersion,
+        int? waitPid,
+        bool openAfter,
+        bool cleanupSelfAfterLaunch)
+    {
+        var window = new UpdateProgressWindow(title, versionTag, isDarkTheme);
+        var succeeded = false;
+        var started = false;
+
+        window.ContentRendered += async (_, _) =>
+        {
+            if (started)
+            {
+                return;
+            }
+
+            started = true;
+            try
+            {
+                var progress = new Progress<InstallProgress>(p =>
+                    window.UpdateProgress(p.Stage, p.Detail, p.Percent, p.IsIndeterminate));
+
+                await Task.Run(() => InstallManager.InstallOrReplaceAsync(
+                    sourceExePath,
+                    targetExePath,
+                    targetVersion,
+                    waitPid,
+                    progress));
+
+                succeeded = true;
+                await Task.Delay(180);
+                window.Close();
+            }
+            catch (Exception ex)
+            {
+                CrashLogger.Log("InstallerFlow", ex);
+                window.ShowError("Installation Failed", ex.Message);
+            }
+        };
+
+        window.ShowDialog();
+
+        if (!succeeded || !File.Exists(targetExePath))
+        {
+            return;
+        }
+
+        try
+        {
+            var psi = new ProcessStartInfo(targetExePath)
+            {
+                UseShellExecute = false
+            };
+            psi.ArgumentList.Add(openAfter ? "--open" : "--minimized");
+            if (cleanupSelfAfterLaunch)
+            {
+                psi.ArgumentList.Add("--cleanup-update");
+                psi.ArgumentList.Add(sourceExePath);
+            }
+
+            Process.Start(psi);
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.Log("LaunchAfterInstall", ex);
+        }
+    }
+
+    private static void OpenInstalledApp()
+    {
+        if (InstallManager.SignalRunningInstanceToShow())
+        {
+            return;
+        }
+
+        if (!File.Exists(InstallManager.InstalledExePath))
+        {
+            return;
+        }
+
+        try
+        {
+            var psi = new ProcessStartInfo(InstallManager.InstalledExePath)
+            {
+                UseShellExecute = false
+            };
+            psi.ArgumentList.Add("--open");
+            Process.Start(psi);
+        }
+        catch
+        {
+        }
+    }
+
+    private static bool ReadSavedDarkTheme()
     {
         try
         {
-            if (EventWaitHandle.TryOpenExisting(ShowEventName, out var existingEvent))
+            var store = new ConfigStore();
+            if (!File.Exists(store.ConfigPath))
             {
-                using (existingEvent)
-                {
-                    existingEvent.Set();
-                }
+                return true;
             }
+
+            return store.Load().DarkTheme;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    private static bool HasArg(string[] args, string flag) =>
+        args.Any(a => string.Equals(a, flag, StringComparison.OrdinalIgnoreCase));
+
+    private static string? GetArgValue(string[] args, string flag)
+    {
+        for (var i = 0; i < args.Length - 1; i++)
+        {
+            if (string.Equals(args[i], flag, StringComparison.OrdinalIgnoreCase))
+            {
+                return args[i + 1];
+            }
+        }
+
+        return null;
+    }
+
+    private static int? ParseWaitPid(string[] args)
+    {
+        var raw = GetArgValue(args, "--wait-pid");
+        return int.TryParse(raw, out var pid) && pid > 0 ? pid : null;
+    }
+
+    private static void WaitForPreviousProcessIfRequested(int? waitPid)
+    {
+        if (waitPid is not > 0)
+        {
+            return;
+        }
+
+        try
+        {
+            using var proc = Process.GetProcessById(waitPid.Value);
+            proc.WaitForExit(3000);
         }
         catch
         {
@@ -97,10 +356,12 @@ internal sealed class TrayAppHost : WinForms.ApplicationContext
 {
     private readonly Mutex _singleInstanceMutex;
     private readonly EventWaitHandle _showWindowEvent;
+    private readonly EventWaitHandle _shutdownWindowEvent;
     private readonly CancellationTokenSource _shutdownCts = new();
     private readonly WinForms.Control _marshalControl;
     private readonly ConfigStore _configStore;
     private readonly PresenceService _presenceService;
+    private readonly UpdateService _updateService;
     private readonly ForegroundFocusTracker _focusTracker;
     private readonly TrayIcon _trayIcon;
 
@@ -109,19 +370,35 @@ internal sealed class TrayAppHost : WinForms.ApplicationContext
     private bool _uiInitialized;
     private bool _isPaused;
     private bool _isExiting;
+    private bool _justUpdated;
 
-    public TrayAppHost(Mutex singleInstanceMutex, string showEventName)
+    public TrayAppHost(Mutex singleInstanceMutex, bool startMinimized)
     {
         _singleInstanceMutex = singleInstanceMutex;
 
         _marshalControl = new WinForms.Control();
         _marshalControl.CreateControl();
 
-        _showWindowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, showEventName);
-        StartShowWindowListener(_showWindowEvent, _shutdownCts.Token);
+        _showWindowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, InstallManager.ShowEventName);
+        _shutdownWindowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, InstallManager.ShutdownEventName);
+        StartControlEventListener(_showWindowEvent, _shutdownWindowEvent, _shutdownCts.Token);
 
         _configStore = new ConfigStore();
         _config = _configStore.Load();
+
+        var currentTag = InstallManager.CurrentVersionTag;
+        if (!string.IsNullOrWhiteSpace(_config.LastInstalledVersion) &&
+            InstallManager.TryParseVersion(_config.LastInstalledVersion, out var previousVersion) &&
+            previousVersion < InstallManager.CurrentVersion)
+        {
+            _justUpdated = true;
+        }
+
+        if (!string.Equals(_config.LastInstalledVersion, currentTag, StringComparison.OrdinalIgnoreCase))
+        {
+            _config.LastInstalledVersion = currentTag;
+            _configStore.Save(_config);
+        }
 
         if (_config.StartWithWindows)
         {
@@ -130,6 +407,10 @@ internal sealed class TrayAppHost : WinForms.ApplicationContext
 
         _presenceService = new PresenceService(_config);
         _presenceService.SnapshotChanged += OnSnapshotChanged;
+
+        _updateService = new UpdateService(_config, OnUpdateConfigChanged);
+        _updateService.StateChanged += state => MarshalToUi(() => OnUpdateStateChanged(state));
+        _updateService.DownloadedUpdateReady += (path, release) => MarshalToUi(() => ApplyDownloadedUpdate(path, release));
 
         var initialForeground = WindowWatcher.GetForegroundWindowInfo();
         if (initialForeground is not null && initialForeground.Hwnd != 0)
@@ -140,15 +421,22 @@ internal sealed class TrayAppHost : WinForms.ApplicationContext
         _focusTracker = new ForegroundFocusTracker(hwnd => _presenceService.RecordForegroundFocus(hwnd));
 
         _trayIcon = new TrayIcon(_config.DarkTheme, GetSwitchMenuState);
-        _trayIcon.OpenRequested += () => MarshalToUi(ShowMainWindow);
+        _trayIcon.OpenRequested += () => MarshalToUi(() => ShowMainWindow());
         _trayIcon.TogglePauseRequested += () => MarshalToUi(TogglePause);
         _trayIcon.SwitchAutoRequested += () => MarshalToUi(() => SwitchToApp(null));
         _trayIcon.SwitchAppRequested += app => MarshalToUi(() => SwitchToApp(app));
+        _trayIcon.CheckForUpdatesRequested += () => MarshalToUi(HandleTrayUpdateClick);
         _trayIcon.RestartRequested += () => MarshalToUi(() => ExitApplication(restart: true));
         _trayIcon.ExitRequested += () => MarshalToUi(() => ExitApplication(restart: false));
 
         _presenceService.Start();
+        _updateService.StartBackgroundChecks();
         MemoryTrimmer.TrimDeferred(2500);
+
+        if (!startMinimized)
+        {
+            MarshalToUi(() => ShowMainWindow());
+        }
     }
 
     private (IReadOnlyList<SwitchableApp> OpenApps, string? PinnedKey) GetSwitchMenuState()
@@ -158,11 +446,14 @@ internal sealed class TrayAppHost : WinForms.ApplicationContext
         return (openApps, pinnedKey);
     }
 
-    private void StartShowWindowListener(EventWaitHandle showEvent, CancellationToken ct)
+    private void StartControlEventListener(
+        EventWaitHandle showEvent,
+        EventWaitHandle shutdownEvent,
+        CancellationToken ct)
     {
         _ = Task.Run(() =>
         {
-            var handles = new WaitHandle[] { showEvent, ct.WaitHandle };
+            var handles = new WaitHandle[] { showEvent, shutdownEvent, ct.WaitHandle };
             while (!ct.IsCancellationRequested)
             {
                 try
@@ -170,7 +461,12 @@ internal sealed class TrayAppHost : WinForms.ApplicationContext
                     var index = WaitHandle.WaitAny(handles);
                     if (index == 0 && !ct.IsCancellationRequested)
                     {
-                        MarshalToUi(ShowMainWindow);
+                        MarshalToUi(() => ShowMainWindow());
+                    }
+                    else if (index == 1 && !ct.IsCancellationRequested)
+                    {
+                        MarshalToUi(() => ExitApplication(restart: false));
+                        break;
                     }
                     else
                     {
@@ -218,6 +514,88 @@ internal sealed class TrayAppHost : WinForms.ApplicationContext
         });
     }
 
+    private void OnUpdateConfigChanged(AppConfig updated)
+    {
+        MarshalToUi(() =>
+        {
+            _config = updated;
+            _configStore.Save(updated);
+        });
+    }
+
+    private void OnUpdateStateChanged(UpdateState state)
+    {
+        if (state.Status is UpdateStatus.UpdateAvailable or UpdateStatus.Downloading or UpdateStatus.Installing &&
+            state.AvailableRelease is { } release)
+        {
+            _trayIcon.SetUpdateAvailable(release.TagName);
+        }
+        else
+        {
+            _trayIcon.SetUpdateAvailable(null);
+        }
+    }
+
+    private async void HandleTrayUpdateClick()
+    {
+        var state = _updateService.CurrentState;
+        if (state.Status == UpdateStatus.UpdateAvailable && state.AvailableRelease is not null)
+        {
+            ShowMainWindow("Settings");
+            await _updateService.DownloadAndPrepareUpdateAsync(state.AvailableRelease);
+            return;
+        }
+
+        await _updateService.CheckForUpdatesAsync(userInitiated: true);
+        var after = _updateService.CurrentState;
+
+        if (after.Status == UpdateStatus.UpdateAvailable && after.AvailableRelease is { } rel)
+        {
+            _trayIcon.ShowNotification("Presence Update Available", $"Version {rel.TagName} is ready to install.");
+            ShowMainWindow("Settings");
+        }
+        else if (after.Status == UpdateStatus.UpToDate)
+        {
+            _trayIcon.ShowNotification("Presence", $"Presence {InstallManager.CurrentVersionTag} is up to date.");
+        }
+        else if (after.Status == UpdateStatus.Error)
+        {
+            _trayIcon.ShowNotification("Update Check Failed", after.DetailMessage);
+        }
+    }
+
+    private void ApplyDownloadedUpdate(string downloadedExePath, ReleaseInfo release)
+    {
+        if (_isExiting)
+        {
+            return;
+        }
+
+        try
+        {
+            var targetExe = InstallManager.GetPreferredExecutablePath() ?? InstallManager.InstalledExePath;
+            var openFlag = (_uiHost?.IsWindowOpen == true) ? "--open" : "--minimized";
+
+            var psi = new ProcessStartInfo(downloadedExePath)
+            {
+                UseShellExecute = false
+            };
+            psi.ArgumentList.Add("--apply-update");
+            psi.ArgumentList.Add(targetExe);
+            psi.ArgumentList.Add("--wait-pid");
+            psi.ArgumentList.Add(Environment.ProcessId.ToString());
+            psi.ArgumentList.Add(openFlag);
+
+            Process.Start(psi);
+            ExitApplication(restart: false);
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.Log("ApplyDownloadedUpdate", ex);
+            _trayIcon.ShowNotification("Update Failed", $"Could not launch installer for {release.TagName}.");
+        }
+    }
+
     private void HandleConfigSaved(AppConfig updated)
     {
         _config = updated;
@@ -253,7 +631,7 @@ internal sealed class TrayAppHost : WinForms.ApplicationContext
         _presenceService.SetPinnedTarget(target);
     }
 
-    private void ShowMainWindow()
+    private void ShowMainWindow(string? initialTab = null)
     {
         if (_isExiting)
         {
@@ -261,22 +639,26 @@ internal sealed class TrayAppHost : WinForms.ApplicationContext
         }
 
         _uiInitialized = true;
-        ShowWpfWindow();
+        ShowWpfWindow(initialTab);
+        _justUpdated = false;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void ShowWpfWindow()
+    private void ShowWpfWindow(string? initialTab = null)
     {
         _uiHost ??= new WpfUiHost();
         _uiHost.ShowWindow(
             _configStore,
             _config,
             _presenceService,
+            _updateService,
             _isPaused,
+            _justUpdated,
             onConfigSaved: HandleConfigSaved,
             onTogglePause: TogglePause,
             onThemeChanged: isDark => _trayIcon.SetTheme(isDark),
-            onWindowClosed: () => MemoryTrimmer.TrimDeferred(250, collectGc: true));
+            onWindowClosed: () => MemoryTrimmer.TrimDeferred(250, collectGc: true),
+            initialTab: initialTab);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -307,6 +689,7 @@ internal sealed class TrayAppHost : WinForms.ApplicationContext
 
         _isExiting = true;
         _shutdownCts.Cancel();
+        _updateService.Dispose();
         _focusTracker.Dispose();
         _trayIcon.Dispose();
 
@@ -318,6 +701,7 @@ internal sealed class TrayAppHost : WinForms.ApplicationContext
         await _presenceService.DisposeAsync();
 
         _showWindowEvent.Dispose();
+        _shutdownWindowEvent.Dispose();
         _shutdownCts.Dispose();
         _marshalControl.Dispose();
 
@@ -333,16 +717,19 @@ internal sealed class TrayAppHost : WinForms.ApplicationContext
 
         if (restart)
         {
-            var exePath = Environment.ProcessPath;
+            var exePath = InstallManager.GetPreferredExecutablePath() ?? Environment.ProcessPath;
             if (!string.IsNullOrWhiteSpace(exePath))
             {
                 try
                 {
-                    Process.Start(new ProcessStartInfo(exePath)
+                    var psi = new ProcessStartInfo(exePath)
                     {
-                        Arguments = $"--minimized --wait-pid {Environment.ProcessId}",
-                        UseShellExecute = true
-                    });
+                        UseShellExecute = false
+                    };
+                    psi.ArgumentList.Add("--minimized");
+                    psi.ArgumentList.Add("--wait-pid");
+                    psi.ArgumentList.Add(Environment.ProcessId.ToString());
+                    Process.Start(psi);
                 }
                 catch
                 {
