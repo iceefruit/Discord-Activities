@@ -16,20 +16,23 @@ Presence ships with a built-in default Discord Application ID and uses Discord's
 
 To use your own Application ID, set **Default Discord Client ID** in **Settings** or set a per-app **Custom Discord Client ID** on any rule.
 
+## Download
+
+Grab the standalone `Presence.exe` (or the source zip) from [Releases](https://github.com/iceefruit/Discord-Activities/releases).
+
 ## Build and run
 
 Requires the .NET 9 SDK on Windows.
 
 ```powershell
-dotnet build Presence.sln
-dotnet test Presence.sln
-dotnet run --project src\Presence\Presence.csproj
+dotnet build
+dotnet run
 ```
 
 To publish a single standalone executable:
 
 ```powershell
-dotnet publish src\Presence\Presence.csproj -c Release -r win-x64 --self-contained false
+dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
 ```
 
 ## Configuration

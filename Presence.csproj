@@ -17,8 +17,4 @@
     <Using Remove="System.Drawing" />
   </ItemGroup>
 
-  <ItemGroup>
-    <InternalsVisibleTo Include="Presence.Tests" />
-  </ItemGroup>
-
 </Project>
