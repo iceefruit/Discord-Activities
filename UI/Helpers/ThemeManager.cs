@@ -4,8 +4,8 @@ namespace Presence.UI;
 
 public static class ThemeManager
 {
-    private const string DarkThemePath = "/Presence;component/Themes/DarkTheme.xaml";
-    private const string LightThemePath = "/Presence;component/Themes/LightTheme.xaml";
+    private const string DarkThemePath = "/Presence;component/UI/Themes/DarkTheme.xaml";
+    private const string LightThemePath = "/Presence;component/UI/Themes/LightTheme.xaml";
 
     public static bool IsDark { get; private set; } = true;
 
@@ -26,8 +26,8 @@ public static class ThemeManager
         {
             var src = merged[i].Source?.OriginalString;
             if (src is not null &&
-                (src.EndsWith("Themes/DarkTheme.xaml", StringComparison.OrdinalIgnoreCase) ||
-                 src.EndsWith("Themes/LightTheme.xaml", StringComparison.OrdinalIgnoreCase)))
+                (src.EndsWith("UI/Themes/DarkTheme.xaml", StringComparison.OrdinalIgnoreCase) ||
+                 src.EndsWith("UI/Themes/LightTheme.xaml", StringComparison.OrdinalIgnoreCase)))
             {
                 merged.RemoveAt(i);
             }

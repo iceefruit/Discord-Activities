@@ -8,7 +8,7 @@ namespace Presence.UI;
 
 internal sealed class WpfUiHost
 {
-    private const string ControlsThemePath = "/Presence;component/Themes/Controls.xaml";
+    private const string ControlsThemePath = "/Presence;component/UI/Themes/Controls.xaml";
 
     private MainWindow? _mainWindow;
     private bool _appInitialized;
@@ -128,7 +128,7 @@ internal sealed class WpfUiHost
 
         var merged = app.Resources.MergedDictionaries;
         var hasControls = merged.Any(d =>
-            d.Source?.OriginalString?.EndsWith("Themes/Controls.xaml", StringComparison.OrdinalIgnoreCase) == true);
+            d.Source?.OriginalString?.EndsWith("UI/Themes/Controls.xaml", StringComparison.OrdinalIgnoreCase) == true);
         if (!hasControls)
         {
             merged.Add(new ResourceDictionary { Source = new Uri(ControlsThemePath, UriKind.Relative) });
