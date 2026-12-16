@@ -12,6 +12,10 @@ public sealed class BrowserBridgeServer : IDisposable
     public const int DefaultPort = 49152;
     private const int MaxBodyBytes = 32 * 1024;
     private static readonly TimeSpan ContextFreshness = TimeSpan.FromSeconds(30);
+    private static readonly JsonSerializerOptions StateJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
 
     private readonly int _port;
     private readonly Func<DateTimeOffset> _utcNow;
@@ -31,6 +35,8 @@ public sealed class BrowserBridgeServer : IDisposable
     }
 
     public int ListeningPort { get; private set; }
+
+    public Func<object?>? StateProvider { get; set; }
 
     public bool IsExtensionConnected
     {
@@ -117,6 +123,35 @@ public sealed class BrowserBridgeServer : IDisposable
         }
 
         return candidate;
+    }
+
+    public BrowserTabContext? GetLatestTabContext()
+    {
+        var now = _utcNow();
+        var latest = _contextsByBrowser.Values
+            .Where(ctx => now - ctx.UpdatedUtc <= ContextFreshness)
+            .OrderByDescending(ctx => ctx.UpdatedUtc)
+            .FirstOrDefault();
+
+        if (latest is null)
+        {
+            return null;
+        }
+
+        if (latest.IsIncognito)
+        {
+            return new BrowserTabContext(
+                latest.BrowserProcess,
+                string.Empty,
+                string.Empty,
+                string.Empty,
+                true,
+                latest.UpdatedUtc,
+                null,
+                latest.Source);
+        }
+
+        return latest;
     }
 
     internal bool IngestJsonPayload(string json)
@@ -247,6 +282,15 @@ public sealed class BrowserBridgeServer : IDisposable
                         "OK",
                         "{\"ok\":true,\"app\":\"Presence\",\"version\":1}",
                         token).ConfigureAwait(false);
+                    return;
+                }
+
+                if (method.Equals("GET", StringComparison.OrdinalIgnoreCase) &&
+                    path.Equals("/v1/state", StringComparison.OrdinalIgnoreCase))
+                {
+                    var payload = StateProvider?.Invoke() ?? new { ok = true, app = "Presence", ready = false };
+                    var json = JsonSerializer.Serialize(payload, StateJsonOptions);
+                    await WriteHttpResponseAsync(stream, 200, "OK", json, token).ConfigureAwait(false);
                     return;
                 }
 

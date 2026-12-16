@@ -50,6 +50,17 @@ public static class WindowWatcher
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindowVisible(nint hwnd);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LASTINPUTINFO
+    {
+        public uint cbSize;
+        public uint dwTime;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
     private static extern nint GetWindowLongPtr64(nint hWnd, int nIndex);
 
@@ -77,6 +88,21 @@ public static class WindowWatcher
     {
         var hwnd = GetForegroundWindow();
         return hwnd == 0 ? null : TryReadWindowInfo(hwnd, requireTitleAndProcess: false);
+    }
+
+    public static int GetIdleTimeSeconds()
+    {
+        var info = new LASTINPUTINFO
+        {
+            cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>()
+        };
+        if (!GetLastInputInfo(ref info))
+        {
+            return 0;
+        }
+
+        var elapsedMs = unchecked((uint)Environment.TickCount - info.dwTime);
+        return Math.Max(0, (int)(elapsedMs / 1000));
     }
 
     public static ForegroundWindowInfo? TryGetVisibleWindowInfo(nint hwnd, int expectedPid = 0)

@@ -1,4 +1,7 @@
 using System.Collections.Concurrent;
+using System.IO;
+using System.Net;
+using System.Text.Json;
 
 namespace Presence.Core;
 
@@ -65,6 +68,30 @@ public sealed class PresenceService : IAsyncDisposable
 {
     private static readonly TimeSpan PostConnectRefreshDelay = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan PeriodicRefreshInterval = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan LiveStateWriteInterval = TimeSpan.FromSeconds(2);
+    private static readonly JsonSerializerOptions LiveStateJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
+
+    private static readonly string[] SearchHostMarkers =
+    [
+        "google.",
+        "bing.",
+        "duckduckgo.",
+        "youtube.",
+        "github.",
+        "perplexity.",
+        "reddit."
+    ];
+
+    private static readonly string[] SearchQueryParamNames =
+    [
+        "q",
+        "search_query",
+        "query",
+        "p"
+    ];
 
     private static readonly HashSet<string> IgnoredProcesses = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -91,6 +118,7 @@ public sealed class PresenceService : IAsyncDisposable
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly object _configLock = new();
     private readonly object _overrideLock = new();
+    private readonly object _liveStateFileLock = new();
     private readonly SemaphoreSlim _wakeSignal = new(0, 1);
     private readonly ConcurrentDictionary<nint, long> _focusOrderByHwnd = new();
     private readonly BrowserBridgeServer? _bridge;
@@ -113,6 +141,8 @@ public sealed class PresenceService : IAsyncDisposable
     private DateTimeOffset _lastSentUtc = DateTimeOffset.MinValue;
     private DateTimeOffset? _pendingPostConnectRefreshUtc;
     private bool _paused;
+    private DateTimeOffset _lastLiveStateWriteUtc = DateTimeOffset.MinValue;
+    private string _lastLiveStateStatusKey = string.Empty;
 
     public event Action<PresenceSnapshot>? SnapshotChanged;
 
@@ -150,6 +180,10 @@ public sealed class PresenceService : IAsyncDisposable
         _utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
         _ownsRuntimeHooks = enableRuntimeHooks;
         _bridge = bridge ?? (enableRuntimeHooks ? new BrowserBridgeServer() : null);
+        if (_bridge is not null)
+        {
+            _bridge.StateProvider = BuildLocalStatePayload;
+        }
         SteamLibrary = new SteamLibraryService();
         _sessionStartUtc = _utcNow();
 
@@ -173,10 +207,7 @@ public sealed class PresenceService : IAsyncDisposable
         if (_bridge is not null)
         {
             _bridge.StateUpdated += WakeLoop;
-            if (_config.Browser.EnableBrowserBridge)
-            {
-                _bridge.Start();
-            }
+            _bridge.Start();
         }
 
         if (_ownsRuntimeHooks)
@@ -1188,15 +1219,242 @@ public sealed class PresenceService : IAsyncDisposable
         return ipcAlive ? DiscordConnectionState.Connected : DiscordConnectionState.Disconnected;
     }
 
-    private void PublishSnapshot(PresenceSnapshot snapshot)
+    private object BuildLocalStatePayload()
     {
-        if (Equals(CurrentSnapshot, snapshot))
+        var snap = CurrentSnapshot;
+        var now = _utcNow();
+        var fg = _ownsRuntimeHooks ? _env.GetForegroundWindowInfo() : null;
+        var idleSeconds = _ownsRuntimeHooks ? WindowWatcher.GetIdleTimeSeconds() : 0;
+        var tab = _bridge?.GetLatestTabContext();
+
+        var isForegroundBrowserIncognito =
+            fg is not null &&
+            _env.IsBrowserProcess(fg.ProcessName) &&
+            _env.IsIncognito(fg);
+
+        var isIncognito = snap.IsIncognitoHidden || (tab?.IsIncognito ?? false) || isForegroundBrowserIncognito;
+
+        object? foregroundPayload = isIncognito || fg is null
+            ? null
+            : new
+            {
+                processName = fg.ProcessName,
+                title = fg.Title
+            };
+
+        object? activityPayload = isIncognito || snap.Activity is null
+            ? null
+            : new
+            {
+                ruleId = snap.Activity.RuleId,
+                appName = snap.Activity.AppName,
+                kind = snap.Activity.Kind.ToString(),
+                details = snap.Activity.Details,
+                state = snap.Activity.State,
+                sessionKey = snap.Activity.SessionKey
+            };
+
+        object? browserPayload;
+        if (isIncognito)
         {
-            return;
+            browserPayload = new
+            {
+                isIncognito = true,
+                browserProcess = "",
+                title = "",
+                url = "",
+                searchQuery = (string?)null,
+                media = (object?)null
+            };
+        }
+        else if (tab is null)
+        {
+            browserPayload = null;
+        }
+        else
+        {
+            browserPayload = new
+            {
+                browserProcess = tab.BrowserProcess,
+                title = tab.Title,
+                url = tab.Url,
+                searchQuery = ExtractSearchQuery(tab.Url),
+                isIncognito = false,
+                media = tab.Media is null
+                    ? null
+                    : new
+                    {
+                        title = tab.Media.Title,
+                        artist = tab.Media.Artist,
+                        isPlaying = tab.Media.IsPlaying,
+                        showTitle = tab.Media.ShowTitle,
+                        episodeLabel = tab.Media.EpisodeLabel
+                    }
+            };
         }
 
-        CurrentSnapshot = snapshot;
-        SnapshotChanged?.Invoke(snapshot);
+        return new
+        {
+            ok = true,
+            app = "Presence",
+            version = 2,
+            timestampUtc = now.UtcDateTime.ToString("O"),
+            isPaused = snap.IsPaused,
+            isIncognitoHidden = isIncognito,
+            connectionState = snap.ConnectionState.ToString(),
+            statusText = snap.StatusText,
+            sessionStartUtc = snap.SessionStartUtc.UtcDateTime.ToString("O"),
+            sessionDurationSeconds = Math.Max(0, (long)(now - snap.SessionStartUtc).TotalSeconds),
+            idleSeconds,
+            isBrowserExtensionConnected = snap.IsBrowserExtensionConnected,
+            foreground = foregroundPayload,
+            activity = activityPayload,
+            browser = browserPayload
+        };
+    }
+
+    private static string? ExtractSearchQuery(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            return null;
+        }
+
+        var host = uri.Host;
+        var isSearchHost = false;
+        foreach (var marker in SearchHostMarkers)
+        {
+            if (host.Contains(marker, StringComparison.OrdinalIgnoreCase))
+            {
+                isSearchHost = true;
+                break;
+            }
+        }
+
+        if (!isSearchHost || string.IsNullOrEmpty(uri.Query))
+        {
+            return null;
+        }
+
+        var query = uri.Query.TrimStart('?');
+        if (string.IsNullOrEmpty(query))
+        {
+            return null;
+        }
+
+        Dictionary<string, string>? matchedParams = null;
+        foreach (var segment in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eqIdx = segment.IndexOf('=');
+            if (eqIdx <= 0)
+            {
+                continue;
+            }
+
+            var key = WebUtility.UrlDecode(segment[..eqIdx]);
+            if (string.IsNullOrEmpty(key) || !IsSearchQueryParam(key))
+            {
+                continue;
+            }
+
+            var value = WebUtility.UrlDecode(segment[(eqIdx + 1)..])?.Trim();
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                continue;
+            }
+
+            matchedParams ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            matchedParams.TryAdd(key, value);
+        }
+
+        if (matchedParams is null)
+        {
+            return null;
+        }
+
+        foreach (var paramName in SearchQueryParamNames)
+        {
+            if (matchedParams.TryGetValue(paramName, out var queryText) && !string.IsNullOrWhiteSpace(queryText))
+            {
+                return queryText;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsSearchQueryParam(string key)
+    {
+        foreach (var paramName in SearchQueryParamNames)
+        {
+            if (string.Equals(key, paramName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void TryWriteLiveStateFile(bool force = false)
+    {
+        try
+        {
+            var snap = CurrentSnapshot;
+            var tabIncognito = _bridge?.GetLatestTabContext()?.IsIncognito ?? false;
+            var statusKey = $"{snap.ConnectionState}|{snap.StatusText}|{snap.IsPaused}|{snap.IsIncognitoHidden}|{tabIncognito}|{snap.Activity?.SessionKey}|{snap.IsBrowserExtensionConnected}";
+            var now = _utcNow();
+
+            lock (_liveStateFileLock)
+            {
+                var statusChanged = !string.Equals(statusKey, _lastLiveStateStatusKey, StringComparison.Ordinal);
+                if (!force && !statusChanged && now - _lastLiveStateWriteUtc < LiveStateWriteInterval)
+                {
+                    return;
+                }
+
+                var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                if (string.IsNullOrWhiteSpace(appData))
+                {
+                    return;
+                }
+
+                var dir = Path.Combine(appData, "Presence");
+                Directory.CreateDirectory(dir);
+
+                var targetPath = Path.Combine(dir, "live_state.json");
+                var tempPath = targetPath + ".tmp";
+                var json = JsonSerializer.Serialize(BuildLocalStatePayload(), LiveStateJsonOptions);
+
+                File.WriteAllText(tempPath, json);
+                File.Move(tempPath, targetPath, overwrite: true);
+
+                _lastLiveStateWriteUtc = now;
+                _lastLiveStateStatusKey = statusKey;
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private void PublishSnapshot(PresenceSnapshot snapshot)
+    {
+        var changed = !Equals(CurrentSnapshot, snapshot);
+        if (changed)
+        {
+            CurrentSnapshot = snapshot;
+        }
+
+        if (_ownsRuntimeHooks)
+        {
+            TryWriteLiveStateFile(force: changed);
+        }
+
+        if (changed)
+        {
+            SnapshotChanged?.Invoke(snapshot);
+        }
     }
 
     public async ValueTask DisposeAsync()
